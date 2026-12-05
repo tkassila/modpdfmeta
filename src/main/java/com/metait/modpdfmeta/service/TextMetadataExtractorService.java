@@ -309,7 +309,7 @@ public class TextMetadataExtractorService {
                 PDFTextStripper stripper = new PDFTextStripper();
                 stripper.setStartPage(1);
                 stripper.setEndPage(Math.min(8, document.getNumberOfPages()));
-                return stripper.getText(document);
+                return CharsetFixerService.poistaKontrollimerkit(stripper.getText(document));
             }
         } else if (name.endsWith(".epub")) {
             try (FileInputStream fis = new FileInputStream(file)) {

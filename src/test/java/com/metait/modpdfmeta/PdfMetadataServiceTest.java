@@ -130,4 +130,28 @@ public class PdfMetadataServiceTest {
         var dateField = fields.stream().filter(f -> f.getKey().equals("date")).findFirst().orElseThrow();
         assertEquals("2022", dateField.getExtractedValue());
     }
+
+    @Test
+    public void testSaveXmpAndLowWithControlCharacters(@TempDir Path tempDir) throws Exception {
+        Path pdfPath = tempDir.resolve("ctrl.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new PDPage());
+            doc.save(pdfPath.toFile());
+        }
+
+        PdfMetadataService service = new PdfMetadataService();
+        DocumentMetadata meta = new DocumentMetadata();
+        meta.setTitle("Kirja\u0002 Otsikko\u0003");
+        meta.setAuthor("Tekijä\u0000 Nimi\u0007");
+        meta.setKeywords("tag1\u0002, tag2\u001F");
+        meta.setSubject("Aihe\u000B kuvaus");
+
+        service.tallennaMatalanTasonMetatiedot(pdfPath, meta);
+        service.tallennaXmpMetatiedot(pdfPath, meta);
+
+        var res = service.lueMetatiedot(pdfPath);
+        assertEquals("Kirja Otsikko", res.getLowLevelMetadata().getTitle());
+        assertEquals("Kirja Otsikko", res.getXmpMetadata().getTitle());
+        assertEquals("Tekijä Nimi", res.getXmpMetadata().getAuthor());
+    }
 }

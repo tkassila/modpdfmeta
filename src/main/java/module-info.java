@@ -8,6 +8,7 @@ module com.metait.modpdfmeta {
     requires java.desktop;
     requires java.prefs;
     requires java.net.http;
+    requires java.xml;
 
     opens com.metait.modpdfmeta to javafx.fxml;
     opens com.metait.modpdfmeta.controller to javafx.fxml;

@@ -74,6 +74,40 @@
     -fx-background-color: #ff79c6;
 }
 
+.calibre-button {
+    -fx-background-color: #8e44ad;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.calibre-button:hover {
+    -fx-background-color: #a569bd;
+}
+
+.calibre-field-button {
+    -fx-background-color: #8e44ad;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+    -fx-padding: 4 10 4 10;
+    -fx-background-radius: 4;
+    -fx-cursor: hand;
+}
+
+.calibre-field-button:hover {
+    -fx-background-color: #a569bd;
+}
+
+.calibre-field-button-done {
+    -fx-background-color: #2e7d32;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+    -fx-padding: 4 10 4 10;
+    -fx-background-radius: 4;
+    -fx-cursor: hand;
+}
+
 /* Kenttäkohtaiset siirtonuolet */
 .arrow-button {
     -fx-background-color: #44475a;
@@ -216,6 +250,27 @@
     -fx-text-fill: #ffffff;
 }
 
+/* Vasemman tiedostolistan valitun rivin kirkas kehys (syaani #00e5ff erottuu oranssista, violetista ja tummasta) */
+#fileListView .list-cell {
+    -fx-border-color: transparent;
+    -fx-border-width: 2;
+    -fx-border-radius: 4;
+    -fx-border-insets: 1;
+    -fx-background-radius: 4;
+    -fx-background-insets: 1;
+    -fx-padding: 3 6 3 6;
+}
+
+#fileListView .list-cell:filled:selected,
+#fileListView:focused .list-cell:filled:selected {
+    -fx-background-color: #6272a4;
+    -fx-text-fill: #ffffff;
+    -fx-border-color: #00e5ff;
+    -fx-border-width: 2;
+    -fx-border-radius: 4;
+    -fx-border-insets: 1;
+}
+
 /* Tiedostolistan tyyppitunnisteet (badget) */
 .badge-pdf {
     -fx-background-color: #ff8787;
@@ -223,7 +278,10 @@
     -fx-font-weight: bold;
     -fx-font-size: 11px;
     -fx-background-radius: 3px;
-    -fx-padding: 1 5 1 5;
+    -fx-border-color: transparent;
+    -fx-border-width: 2px;
+    -fx-border-radius: 3px;
+    -fx-padding: 0 5 0 5;
 }
 
 .badge-epub {
@@ -232,7 +290,10 @@
     -fx-font-weight: bold;
     -fx-font-size: 11px;
     -fx-background-radius: 3px;
-    -fx-padding: 1 5 1 5;
+    -fx-border-color: transparent;
+    -fx-border-width: 2px;
+    -fx-border-radius: 3px;
+    -fx-padding: 0 5 0 5;
 }
 
 .badge-muu {
@@ -241,7 +302,19 @@
     -fx-font-weight: bold;
     -fx-font-size: 11px;
     -fx-background-radius: 3px;
-    -fx-padding: 1 5 1 5;
+    -fx-border-color: transparent;
+    -fx-border-width: 2px;
+    -fx-border-radius: 3px;
+    -fx-padding: 0 5 0 5;
+}
+
+/* Violetti reunus [PDF]- ja [EPUB]-tunnisteen ympärille, kun Calibren metadata.opf eroaa tiedoston metatiedoista */
+.badge-pdf.badge-calibre-diff,
+.badge-epub.badge-calibre-diff,
+.badge-calibre-diff {
+    -fx-border-color: #a832ff;
+    -fx-border-width: 2px;
+    -fx-border-radius: 3px;
 }
 
 .file-list-dirty {
@@ -257,6 +330,41 @@
 
 .list-cell:filled:selected .file-list-name {
     -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+/* Rivin korostus oranssilla (#ffb86c) kun tiedostossa on merkistövikaa */
+.list-cell.charset-error,
+.list-cell.charset-error:odd,
+.list-cell.charset-error:even {
+    -fx-background-color: #ffb86c;
+}
+
+.list-cell.charset-error .file-list-name {
+    -fx-text-fill: #1e1e24;
+    -fx-font-weight: bold;
+}
+
+.list-cell.charset-error .file-list-dirty {
+    -fx-text-fill: #990000;
+}
+
+.list-cell.charset-error:filled:hover {
+    -fx-background-color: #ffa54f;
+}
+
+.list-cell.charset-error:filled:selected,
+#fileListView .list-cell.charset-error:filled:selected,
+#fileListView:focused .list-cell.charset-error:filled:selected {
+    -fx-background-color: #e6953e;
+    -fx-border-color: #00e5ff;
+    -fx-border-width: 2;
+    -fx-border-radius: 4;
+    -fx-border-insets: 1;
+}
+
+.list-cell.charset-error:filled:selected .file-list-name {
+    -fx-text-fill: #000000;
     -fx-font-weight: bold;
 }
 
@@ -329,4 +437,56 @@
 
 .scroll-pane > .viewport {
     -fx-background-color: transparent;
+}
+
+/* Normaalinväriset vierityspalkit (standardi harmaa/vaalea työpöytätyyli) */
+.scroll-bar {
+    -fx-base: #f0f0f0;
+    -fx-background-color: #f0f0f0;
+}
+
+.scroll-bar:horizontal .track,
+.scroll-bar:vertical .track {
+    -fx-background-color: #f4f4f4;
+    -fx-border-color: #dcdcdc;
+    -fx-border-width: 1;
+}
+
+.scroll-bar:horizontal .thumb,
+.scroll-bar:vertical .thumb {
+    -fx-background-color: #c1c1c1;
+    -fx-background-radius: 3;
+    -fx-background-insets: 1;
+}
+
+.scroll-bar:horizontal .thumb:hover,
+.scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #a0a0a0;
+}
+
+.scroll-bar:horizontal .thumb:pressed,
+.scroll-bar:vertical .thumb:pressed {
+    -fx-background-color: #7a7a7a;
+}
+
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button {
+    -fx-background-color: #e8e8e8;
+    -fx-background-radius: 0;
+    -fx-padding: 3;
+}
+
+.scroll-bar .increment-button:hover,
+.scroll-bar .decrement-button:hover {
+    -fx-background-color: #d4d4d4;
+}
+
+.scroll-bar .increment-button:pressed,
+.scroll-bar .decrement-button:pressed {
+    -fx-background-color: #bcbcbc;
+}
+
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-background-color: #4a4a4a;
 }

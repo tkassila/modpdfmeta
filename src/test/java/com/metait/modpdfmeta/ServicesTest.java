@@ -101,7 +101,11 @@ public class ServicesTest {
         com.metait.modpdfmeta.model.FileItem pdfItem = new com.metait.modpdfmeta.model.FileItem(java.nio.file.Path.of("testi.pdf"));
         assertTrue(pdfItem.isPdf());
         assertFalse(pdfItem.isEpub());
+        assertFalse(pdfItem.hasCharsetError());
         assertEquals("[PDF] testi.pdf", pdfItem.toString());
+
+        pdfItem.setHasCharsetError(true);
+        assertTrue(pdfItem.hasCharsetError());
 
         com.metait.modpdfmeta.model.FileItem epubItem = new com.metait.modpdfmeta.model.FileItem(java.nio.file.Path.of("kirja.epub"));
         assertFalse(epubItem.isPdf());
@@ -110,6 +114,19 @@ public class ServicesTest {
 
         pdfItem.setDirty(true);
         assertEquals("* [PDF] testi.pdf", pdfItem.toString());
+    }
+
+    @Test
+    public void testMerkistoVikaTunnistus() {
+        assertTrue(CharsetFixerService.sisaltaaMojibakea("TÃ¤mÃ¤ on tekstiÃ¤"));
+        assertTrue(CharsetFixerService.sisaltaaMojibakea("Otsikko â€“ tarkenne"));
+        assertFalse(CharsetFixerService.sisaltaaMojibakea("Tämä on tavallinen teksti ilman virheitä."));
+
+        assertTrue(CharsetFixerService.onkoMerkistoVikaa("WINDOWS-1252", "Tavallinen teksti"));
+        assertTrue(CharsetFixerService.onkoMerkistoVikaa("ISO-8859-1", "Tavallinen teksti"));
+        assertTrue(CharsetFixerService.onkoMerkistoVikaa("UTF-8", "TÃ¤mÃ¤ teksti"));
+        assertFalse(CharsetFixerService.onkoMerkistoVikaa("UTF-8", "Tämä on puhdasta UTF-8 tekstiä"));
+        assertFalse(CharsetFixerService.onkoMerkistoVikaa("UTF-16BE", "Normaali UTF-16"));
     }
 
     @Test

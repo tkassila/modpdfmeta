@@ -26,8 +26,8 @@
     <!-- YLÄPALKKI -->
     <top>
         <VBox spacing="8.0" styleClass="header-box">
-            <!-- Ylätyökalut -->
-            <HBox alignment="CENTER_LEFT" spacing="12.0">
+            <!-- Ylätyökalut (Rivi 1: Tiedostot, selaus, kieli, ohje) -->
+            <HBox alignment="CENTER_LEFT" spacing="10.0">
                 <Button fx:id="btnAvaaTiedosto" text="Avaa tiedosto..." onAction="#onAvaaTiedosto">
                     <tooltip>
                         <Tooltip text="Avaa tiedosto..."/>
@@ -54,7 +54,21 @@
                         <Tooltip text="Seuraava ►"/>
                     </tooltip>
                 </Button>
-                <Separator orientation="VERTICAL"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <ComboBox fx:id="cbKieli" prefWidth="110.0" onAction="#onVaihdaKieli">
+                    <tooltip>
+                        <Tooltip text="Valitse kieli / Select language"/>
+                    </tooltip>
+                </ComboBox>
+                <Button fx:id="btnOhje" text="❓ Ohje" onAction="#onNaytaOhje">
+                    <tooltip>
+                        <Tooltip text="Käyttöohje / User Guide / Benutzerhandbuch / Guide / Guía / Hjälp"/>
+                    </tooltip>
+                </Button>
+            </HBox>
+
+            <!-- Ylätyökalut (Rivi 2: Metatietotoiminnot ja Calibre) -->
+            <HBox alignment="CENTER_LEFT" spacing="10.0">
                 <Button fx:id="btnNimeaTiedosto" text="Nimeä tiedosto uudelleen" onAction="#onNimeaTiedosto" disable="true">
                     <tooltip>
                         <Tooltip text="Nimeä tiedosto uudelleen"/>
@@ -75,15 +89,9 @@
                         <Tooltip text="Hae ai metadataa"/>
                     </tooltip>
                 </Button>
-                <Region HBox.hgrow="ALWAYS"/>
-                <ComboBox fx:id="cbKieli" prefWidth="110.0" onAction="#onVaihdaKieli">
+                <Button fx:id="btnNaytaCalibreMeta" text="Näytä calibre meta" onAction="#onNaytaCalibreMeta" disable="true" styleClass="calibre-button">
                     <tooltip>
-                        <Tooltip text="Valitse kieli / Select language"/>
-                    </tooltip>
-                </ComboBox>
-                <Button fx:id="btnOhje" text="❓ Ohje" onAction="#onNaytaOhje">
-                    <tooltip>
-                        <Tooltip text="Käyttöohje / User Guide / Benutzerhandbuch / Guide / Guía / Hjälp"/>
+                        <Tooltip text="Näytä Calibre-hakemiston metadata.opf-tiedot"/>
                     </tooltip>
                 </Button>
             </HBox>
@@ -119,7 +127,7 @@
                     </padding>
 
                     <!-- Kopiointipalkki XML <-> Matala taso -->
-                    <HBox spacing="12.0" alignment="CENTER">
+                    <HBox fx:id="boxPdfCopyBar" spacing="12.0" alignment="CENTER">
                         <Button fx:id="btnKopioiXmlToLow" text="◄ Kopioi XML:stä matalan tason kenttiin" onAction="#onKopioiXmlToLow" disable="true"/>
                         <Button fx:id="btnKopioiLowToXml" text="Kopioi matalalta tasolta XML-kenttiin ►" onAction="#onKopioiLowToXml" disable="true"/>
                     </HBox>
@@ -128,7 +136,7 @@
                     <HBox spacing="14.0" VBox.vgrow="ALWAYS">
 
                         <!-- 1. PANEELI: Matalan tason metatiedot -->
-                        <VBox spacing="10.0" styleClass="meta-panel" HBox.hgrow="ALWAYS">
+                        <VBox fx:id="lowPanel" spacing="10.0" styleClass="meta-panel" HBox.hgrow="ALWAYS">
                             <Label fx:id="lblLowPanelTitle" text="Matalan tason metatiedot (COSDictionary)" styleClass="panel-title"/>
                             <HBox spacing="8.0" alignment="CENTER_LEFT">
                                 <Label fx:id="lblLowCharsetText" text="Merkistö:" styleClass="field-label"/>
@@ -211,7 +219,7 @@
                         </VBox>
 
                         <!-- 2. PANEELI: XML / XMP -metatiedot -->
-                        <VBox spacing="10.0" styleClass="meta-panel" HBox.hgrow="ALWAYS">
+                        <VBox fx:id="xmpPanel" spacing="10.0" styleClass="meta-panel" HBox.hgrow="ALWAYS">
                             <Label fx:id="lblXmpPanelTitle" text="XML- / XMP-metatiedot (Dublin Core)" styleClass="panel-title"/>
                             <HBox spacing="8.0" alignment="CENTER_LEFT">
                                 <Label fx:id="lblXmpCharset" text="Merkistö: UTF-8 (XMP)" styleClass="charset-label"/>
@@ -323,7 +331,7 @@
                             </GridPane>
 
                             <!-- EPUB manuaaliset kopiointipainikkeet (käyttäjän määräämänä) -->
-                            <VBox spacing="6.0">
+                            <VBox fx:id="boxEpubPdfCopy" spacing="6.0">
                                 <HBox spacing="8.0">
                                     <Button fx:id="btnKopioiEpubToLow" text="Kopioi EPUB -> PDF (Matala)" onAction="#onKopioiEpubToLow"/>
                                     <Button fx:id="btnKopioiEpubToXmp" text="Kopioi EPUB -> PDF (XML)" onAction="#onKopioiEpubToXmp"/>

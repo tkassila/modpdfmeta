@@ -31,9 +31,9 @@ public class DialogHelper {
 
         asetaTeema(alert);
 
-        ButtonType btnTallenna = new ButtonType("Tallenna");
-        ButtonType btnHylkaa = new ButtonType("Hylkää muutokset");
-        ButtonType btnPeruuta = new ButtonType("Peruuta");
+        ButtonType btnTallenna = new ButtonType("Tallenna", ButtonBar.ButtonData.YES);
+        ButtonType btnHylkaa = new ButtonType("Hylkää muutokset", ButtonBar.ButtonData.NO);
+        ButtonType btnPeruuta = new ButtonType("Peruuta", ButtonBar.ButtonData.CANCEL_CLOSE);
 
         alert.getButtonTypes().setAll(btnTallenna, btnHylkaa, btnPeruuta);
 

@@ -3,20 +3,24 @@ package com.metait.modpdfmeta.controller;
 import com.metait.modpdfmeta.model.DocumentMetadata;
 import com.metait.modpdfmeta.model.FileItem;
 import com.metait.modpdfmeta.service.AiMetadataExtractorService;
+import com.metait.modpdfmeta.service.CalibreMetadataService;
 import com.metait.modpdfmeta.service.CharsetFixerService;
 import com.metait.modpdfmeta.service.EpubMatcherService;
 import com.metait.modpdfmeta.service.EpubMetadataService;
 import com.metait.modpdfmeta.service.PdfMetadataService;
 import com.metait.modpdfmeta.service.TextMetadataExtractorService;
 import com.metait.modpdfmeta.service.TextMetadataExtractorService.ExtractedField;
+import com.metait.modpdfmeta.util.CalibreMetadataDialog;
 import com.metait.modpdfmeta.util.DialogHelper;
 import com.metait.modpdfmeta.util.FlagIconHelper;
 import com.metait.modpdfmeta.util.HelpDialog;
 import com.metait.modpdfmeta.util.I18n;
 import com.metait.modpdfmeta.util.MetadataExtractionDialog;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -26,14 +30,17 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.util.Duration;
 
 import java.awt.Desktop;
 import java.io.File;
@@ -42,7 +49,9 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.prefs.Preferences;
 
@@ -57,6 +66,7 @@ public class PdfEpubMetaWriterController {
     @FXML private Button btnEtsiEpub;
     @FXML private Button btnEtsiMetadataTekstista;
     @FXML private Button btnHaeAiMetadataa;
+    @FXML private Button btnNaytaCalibreMeta;
     @FXML private ComboBox<I18n.Language> cbKieli;
     @FXML private Button btnOhje;
 
@@ -101,6 +111,10 @@ public class PdfEpubMetaWriterController {
     @FXML private Label lblTiedostojaLkm;
     @FXML private ListView<FileItem> fileListView;
 
+    @FXML private HBox boxPdfCopyBar;
+    @FXML private VBox lowPanel;
+    @FXML private VBox xmpPanel;
+    @FXML private VBox boxEpubPdfCopy;
     @FXML private Button btnKopioiXmlToLow;
     @FXML private Button btnKopioiLowToXml;
 
@@ -168,11 +182,13 @@ public class PdfEpubMetaWriterController {
     private final EpubMatcherService epubMatcher = new EpubMatcherService();
     private final TextMetadataExtractorService textExtractor = new TextMetadataExtractorService();
     private final AiMetadataExtractorService aiExtractor = new AiMetadataExtractorService();
+    private final CalibreMetadataService calibreService = new CalibreMetadataService();
 
     // Tila
     private final ObservableList<FileItem> tiedostot = FXCollections.observableArrayList();
     private FileItem nykyinenTiedosto = null;
     private Path avattuEpubVertailuPolku = null;
+    private Path avattuPdfVertailuPolku = null;
 
     private DocumentMetadata alkuperainenLow = new DocumentMetadata();
     private DocumentMetadata alkuperainenXmp = new DocumentMetadata();
@@ -184,6 +200,10 @@ public class PdfEpubMetaWriterController {
     private File viimeisinHakemisto = null;
 
     private boolean latausKaynnissa = false;
+    private boolean pendingCharsetFix = false;
+    private Task<?> activeScanTask = null;
+    private final PauseTransition singleClickDelay = new PauseTransition(Duration.millis(250));
+    private long singleClickToken = 0;
 
     @FXML
     public void initialize() {
@@ -220,21 +240,47 @@ public class PdfEpubMetaWriterController {
                     if (empty || item == null) {
                         setText(null);
                         setGraphic(null);
+                        getStyleClass().remove("charset-error");
+                        setTooltip(null);
                     } else {
                         setText(null);
                         hbox.getChildren().clear();
+
+                        getStyleClass().remove("charset-error");
+                        StringBuilder tip = new StringBuilder();
+                        if (item.hasCharsetError()) {
+                            getStyleClass().add("charset-error");
+                            tip.append(I18n.getCurrentLanguage() == I18n.Language.FI
+                                    ? "⚠️ Tiedostossa on merkistövikaa (ei-standardi merkistö tai Mojibake)"
+                                    : "⚠️ Document has character encoding issues (non-standard charset or Mojibake)");
+                        }
+                        if (item.hasCalibreDiff()) {
+                            if (tip.length() > 0) tip.append("\n");
+                            tip.append("🟣 ").append(I18n.get("calibre.tooltip_diff"));
+                        }
+                        if (tip.length() > 0) {
+                            setTooltip(new Tooltip(tip.toString()));
+                        } else {
+                            setTooltip(null);
+                        }
 
                         if (item.isDirty()) {
                             hbox.getChildren().add(lblDirty);
                         }
 
-                        lblType.getStyleClass().removeAll("badge-pdf", "badge-epub", "badge-muu");
+                        lblType.getStyleClass().removeAll("badge-pdf", "badge-epub", "badge-muu", "badge-calibre-diff");
                         if (item.isPdf()) {
                             lblType.setText("[PDF]");
                             lblType.getStyleClass().add("badge-pdf");
+                            if (item.hasCalibreDiff()) {
+                                lblType.getStyleClass().add("badge-calibre-diff");
+                            }
                         } else if (item.isEpub()) {
                             lblType.setText("[EPUB]");
                             lblType.getStyleClass().add("badge-epub");
+                            if (item.hasCalibreDiff()) {
+                                lblType.getStyleClass().add("badge-calibre-diff");
+                            }
                         } else {
                             lblType.setText("[MUU]");
                             lblType.getStyleClass().add("badge-muu");
@@ -248,13 +294,38 @@ public class PdfEpubMetaWriterController {
                     }
                 }
             };
-            cell.setOnMouseClicked(event -> {
-                if (!cell.isEmpty() && event.getButton() == MouseButton.PRIMARY
-                        && event.getClickCount() == 2) {
-                    FileItem item = cell.getItem();
-                    if (item != null) {
-                        avaaTiedostoJarjestelmassa(item.getPath());
+            // Erotetaan 1x-klikkaus (rivin valinta) ja 2x-klikkaus (avaus ulkoisella katseluohjelmalla),
+            // jotta kaksoisklikkaus ei koskaan aktivoi 1x-valintaa tai tallentamattomien muutosten kyselyä.
+            cell.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+                if (!cell.isEmpty() && event.getButton() == MouseButton.PRIMARY) {
+                    event.consume();
+                    fileListView.requestFocus();
+                    FileItem clickedItem = cell.getItem();
+                    if (clickedItem == null) return;
+
+                    if (event.getClickCount() == 1) {
+                        long token = ++singleClickToken;
+                        singleClickDelay.stop();
+                        singleClickDelay.setOnFinished(ev -> Platform.runLater(() -> {
+                            // Suoritetaan valinta Platform.runLater-kutsulla PauseTransitionin animaatiopulssin ulkopuolella,
+                            // jotta Dialog.showAndWait() (tallennuskysely / lukuvirhe) ei heitä IllegalStateExceptionia.
+                            if (token == singleClickToken && tiedostot.contains(clickedItem)) {
+                                fileListView.getSelectionModel().select(clickedItem);
+                            }
+                        }));
+                        singleClickDelay.playFromStart();
+                    } else if (event.getClickCount() >= 2) {
+                        singleClickToken++;
+                        singleClickDelay.stop();
+                        if (event.getClickCount() == 2) {
+                            avaaTiedostoJarjestelmassa(clickedItem.getPath());
+                        }
                     }
+                }
+            });
+            cell.addEventFilter(MouseEvent.MOUSE_CLICKED, event -> {
+                if (!cell.isEmpty() && event.getButton() == MouseButton.PRIMARY) {
+                    event.consume();
                 }
             });
             return cell;
@@ -265,7 +336,8 @@ public class PdfEpubMetaWriterController {
             if (uusi != null && uusi != nykyinenTiedosto) {
                 if (!tarkistaTallentamattomatEnnenSiirtymista()) {
                     // Palautetaan vanha valinta
-                    Platform.runLater(() -> fileListView.getSelectionModel().select(vanha));
+                    FileItem palautettava = nykyinenTiedosto != null ? nykyinenTiedosto : vanha;
+                    Platform.runLater(() -> fileListView.getSelectionModel().select(palautettava));
                     return;
                 }
                 avaaTiedostoKasittelyyn(uusi);
@@ -340,6 +412,53 @@ public class PdfEpubMetaWriterController {
         }
     }
 
+    private Path haeKohdePdfPolku() {
+        if (nykyinenTiedosto != null && nykyinenTiedosto.isPdf()) {
+            return nykyinenTiedosto.getPath();
+        }
+        return avattuPdfVertailuPolku;
+    }
+
+    private Path haeKohdeEpubPolku() {
+        if (nykyinenTiedosto != null && nykyinenTiedosto.isEpub()) {
+            return nykyinenTiedosto.getPath();
+        }
+        return avattuEpubVertailuPolku;
+    }
+
+    private void asetaPdfPaneelitNakyviksi(boolean visible) {
+        if (boxPdfCopyBar != null) {
+            boxPdfCopyBar.setVisible(visible);
+            boxPdfCopyBar.setManaged(visible);
+        }
+        if (lowPanel != null) {
+            lowPanel.setVisible(visible);
+            lowPanel.setManaged(visible);
+        }
+        if (xmpPanel != null) {
+            xmpPanel.setVisible(visible);
+            xmpPanel.setManaged(visible);
+        }
+        if (boxEpubPdfCopy != null) {
+            boxEpubPdfCopy.setVisible(visible);
+            boxEpubPdfCopy.setManaged(visible);
+        }
+    }
+
+    private void asetaPdfKentatAktiiviseksi(boolean enabled) {
+        TextField[] pdfFields = {
+                tfLowTitle, tfLowAuthor, tfLowPublisher, tfLowSubject, tfLowKeywords, tfLowDate, tfLowLanguage,
+                tfXmpTitle, tfXmpAuthor, tfXmpPublisher, tfXmpSubject, tfXmpKeywords, tfXmpDate, tfXmpLanguage
+        };
+        for (TextField tf : pdfFields) {
+            if (tf != null) tf.setDisable(!enabled);
+        }
+        if (btnKopioiEpubToLow != null) btnKopioiEpubToLow.setDisable(!enabled);
+        if (btnKopioiEpubToXmp != null) btnKopioiEpubToXmp.setDisable(!enabled);
+        if (btnKopioiLowToEpub != null) btnKopioiLowToEpub.setDisable(!enabled);
+        if (btnKopioiXmpToEpub != null) btnKopioiXmpToEpub.setDisable(!enabled);
+    }
+
     private void paivitaMuutosTilat() {
         if (latausKaynnissa || nykyinenTiedosto == null) {
             btnTallennaLow.setDisable(true);
@@ -348,9 +467,12 @@ public class PdfEpubMetaWriterController {
             return;
         }
 
-        boolean lowChanged = !kerääLowKentat().equals(alkuperainenLow);
-        boolean xmpChanged = !kerääXmpKentat().equals(alkuperainenXmp);
-        boolean epubChanged = epubPanel.isVisible() && !kerääEpubKentat().equals(alkuperainenEpub);
+        boolean hasPdfTarget = haeKohdePdfPolku() != null;
+        boolean hasEpubTarget = haeKohdeEpubPolku() != null;
+
+        boolean lowChanged = hasPdfTarget && (pendingCharsetFix || !kerääLowKentat().equals(alkuperainenLow));
+        boolean xmpChanged = hasPdfTarget && !kerääXmpKentat().equals(alkuperainenXmp);
+        boolean epubChanged = hasEpubTarget && epubPanel.isVisible() && !kerääEpubKentat().equals(alkuperainenEpub);
 
         btnTallennaLow.setDisable(!lowChanged);
         btnTallennaXmp.setDisable(!xmpChanged);
@@ -372,20 +494,33 @@ public class PdfEpubMetaWriterController {
         if (valinta == DialogHelper.UnsavedPromptResult.CANCEL) {
             return false;
         } else if (valinta == DialogHelper.UnsavedPromptResult.SAVE) {
-            tallennaKaikkiMuuttuneet();
-            return true;
+            return tallennaKaikkiMuuttuneet();
         } else {
             // Hylätään muutokset
+            pendingCharsetFix = false;
             nykyinenTiedosto.setDirty(false);
+            nykyinenTiedosto.setCalibreTransferPending(false);
             fileListView.refresh();
             return true;
         }
     }
 
-    private void tallennaKaikkiMuuttuneet() {
-        if (!btnTallennaLow.isDisable()) onTallennaLow();
-        if (!btnTallennaXmp.isDisable()) onTallennaXmp();
-        if (!btnTallennaEpub.isDisable()) onTallennaEpub();
+    private boolean tallennaKaikkiMuuttuneet() {
+        boolean allOk = true;
+        if (!btnTallennaLow.isDisable()) {
+            allOk &= tallennaLowSisainen();
+        }
+        if (!btnTallennaXmp.isDisable()) {
+            allOk &= tallennaXmpSisainen();
+        }
+        if (!btnTallennaEpub.isDisable()) {
+            allOk &= tallennaEpubSisainen();
+        }
+        if (allOk && nykyinenTiedosto != null) {
+            nykyinenTiedosto.setDirty(false);
+            fileListView.refresh();
+        }
+        return allOk;
     }
 
     private File haeAlkuHakemisto() {
@@ -402,6 +537,15 @@ public class PdfEpubMetaWriterController {
             try {
                 prefs.put(PREF_LAST_DIR, dir.getAbsolutePath());
             } catch (Exception ignored) {}
+        }
+    }
+
+    private void peruutaTaustaSkannaus() {
+        singleClickToken++;
+        singleClickDelay.stop();
+        if (activeScanTask != null) {
+            activeScanTask.cancel();
+            activeScanTask = null;
         }
     }
 
@@ -426,15 +570,21 @@ public class PdfEpubMetaWriterController {
         Stage stage = (Stage) btnAvaaTiedosto.getScene().getWindow();
         List<File> valitut = fc.showOpenMultipleDialog(stage);
         if (valitut != null && !valitut.isEmpty()) {
+            peruutaTaustaSkannaus();
             asetaViimeisinHakemisto(valitut.get(0).getParentFile());
             tiedostot.clear();
+            List<FileItem> avatut = new ArrayList<>();
             for (File file : valitut) {
-                tiedostot.add(new FileItem(file.toPath()));
+                avatut.add(new FileItem(file.toPath()));
             }
+            tiedostot.addAll(avatut);
             paivitaTiedostojaLkmLabel();
             paivitaHakemistoLabel(valitut.get(0).getParent());
             fileListView.getSelectionModel().select(0);
             paivitaNavigointiPainikkeet();
+
+            // Tarkistetaan merkistövirheet taustasäikeessä, jotta dialogi sulkeutuu välittömästi
+            Platform.runLater(() -> kaynnistaTiedostojenTaustatarkistus(avatut));
         }
     }
 
@@ -453,42 +603,199 @@ public class PdfEpubMetaWriterController {
         Stage stage = (Stage) btnValitseHakemisto.getScene().getWindow();
         File dir = dc.showDialog(stage);
         if (dir != null) {
+            peruutaTaustaSkannaus();
             asetaViimeisinHakemisto(dir);
             Path dirPath = dir.toPath();
             paivitaHakemistoLabel(dirPath.toString());
             tiedostot.clear();
+            nykyinenTiedosto = null;
+            tyhjennaKentat();
+            paivitaTiedostojaLkmLabel();
+            paivitaNavigointiPainikkeet();
 
             boolean recursive = cbAlihakemistot.isSelected();
-            List<FileItem> loydetyt = new ArrayList<>();
-            skannaaHakemisto(dirPath, loydetyt, recursive);
-            loydetyt.sort((a, b) -> a.getFileName().compareToIgnoreCase(b.getFileName()));
+            lblStatus.setText("Skannataan hakemistoa: " + dirPath.getFileName() + "...");
 
-            tiedostot.addAll(loydetyt);
-            paivitaTiedostojaLkmLabel();
-
-            if (!tiedostot.isEmpty()) {
-                fileListView.getSelectionModel().select(0);
-            } else {
-                tyhjennaKentat();
-                lblStatus.setText("Hakemistosta ei löytynyt PDF- tai EPUB-tiedostoja.");
-            }
-            paivitaNavigointiPainikkeet();
+            // Ajetaan taustasäikeessä (Platform.runLater antaa natiivin GTK-hakemistodialogin sulkeutua heti!)
+            Platform.runLater(() -> kaynnistaHakemistonSkannaus(dirPath, recursive));
         }
     }
 
-    private void skannaaHakemisto(Path dir, List<FileItem> result, boolean recursive) {
+    private void kaynnistaHakemistonSkannaus(Path dirPath, boolean recursive) {
+        peruutaTaustaSkannaus();
+
+        Task<Void> scanTask = new Task<>() {
+            @Override
+            protected Void call() {
+                // Vaihe 1: Nopea hakemistopuun ja Calibre metadata.opf -polkujen skannaus (ei PDF/EPUB-parsintaa)
+                List<FileItem> loydetyt = new ArrayList<>();
+                skannaaHakemistoPolut(dirPath, loydetyt, recursive, this);
+                if (isCancelled()) return null;
+
+                loydetyt.sort((a, b) -> a.getFileName().compareToIgnoreCase(b.getFileName()));
+
+                Platform.runLater(() -> {
+                    if (isCancelled()) return;
+                    tiedostot.setAll(loydetyt);
+                    paivitaTiedostojaLkmLabel();
+                    if (!tiedostot.isEmpty()) {
+                        fileListView.getSelectionModel().select(0);
+                        lblStatus.setText("Löydetty " + loydetyt.size() + " tiedostoa. Tarkistetaan merkistö- ja Calibre-metatietoja taustalla...");
+                    } else {
+                        tyhjennaKentat();
+                        lblStatus.setText("Hakemistosta ei löytynyt PDF- tai EPUB-tiedostoja.");
+                    }
+                    paivitaNavigointiPainikkeet();
+                });
+
+                if (loydetyt.isEmpty() || isCancelled()) {
+                    return null;
+                }
+
+                // Vaihe 2: Metatietojen tarkistus taustasäikeessä (merkistövirheet ja Calibre-erot)
+                tarkistaTiedostotTaustalla(loydetyt, this);
+                return null;
+            }
+        };
+
+        activeScanTask = scanTask;
+        Thread worker = new Thread(scanTask, "modpdfmeta-dir-scanner");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void kaynnistaTiedostojenTaustatarkistus(List<FileItem> items) {
+        peruutaTaustaSkannaus();
+        if (items == null || items.isEmpty()) return;
+
+        Task<Void> checkTask = new Task<>() {
+            @Override
+            protected Void call() {
+                tarkistaTiedostotTaustalla(items, this);
+                return null;
+            }
+        };
+
+        activeScanTask = checkTask;
+        Thread worker = new Thread(checkTask, "modpdfmeta-file-checker");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void skannaaHakemistoPolut(Path dir, List<FileItem> result, boolean recursive, Task<?> task) {
+        if (task != null && task.isCancelled()) return;
+
+        List<Path> subDirs = new ArrayList<>();
+        List<Path> bookFiles = new ArrayList<>();
+        Path opfPath = null;
+        boolean hasMobi = false;
+
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             for (Path entry : stream) {
+                if (task != null && task.isCancelled()) return;
                 if (Files.isDirectory(entry) && recursive) {
-                    skannaaHakemisto(entry, result, true);
+                    subDirs.add(entry);
                 } else if (Files.isRegularFile(entry)) {
                     String name = entry.getFileName().toString().toLowerCase();
-                    if (name.endsWith(".pdf") || name.endsWith(".epub")) {
-                        result.add(new FileItem(entry));
+                    if (name.equals("metadata.opf")) {
+                        opfPath = entry;
+                    } else if (name.endsWith(".pdf") || name.endsWith(".epub")) {
+                        bookFiles.add(entry);
+                    } else if (name.endsWith(".mobi")) {
+                        hasMobi = true;
                     }
                 }
             }
         } catch (IOException ignored) {}
+
+        // Calibre-kirjahakemiston tunnistus: "Lue myös alihakemistot" on päällä ja kansiossa on metadata.opf sekä .pdf/.epub/.mobi
+        boolean isCalibreDir = recursive && opfPath != null && (!bookFiles.isEmpty() || hasMobi);
+
+        for (Path entry : bookFiles) {
+            FileItem fi = new FileItem(entry);
+            if (isCalibreDir) {
+                fi.setCalibreOpfPath(opfPath);
+            }
+            result.add(fi);
+        }
+
+        for (Path sub : subDirs) {
+            if (task != null && task.isCancelled()) return;
+            skannaaHakemistoPolut(sub, result, true, task);
+        }
+    }
+
+    private void tarkistaTiedostotTaustalla(List<FileItem> items, Task<?> task) {
+        Map<Path, DocumentMetadata> opfCache = new HashMap<>();
+        int total = items.size();
+        int processed = 0;
+        int calibreDiffCount = 0;
+        int charsetErrorCount = 0;
+        long lastUiRefresh = System.currentTimeMillis();
+
+        for (FileItem fi : items) {
+            if (task.isCancelled()) return;
+
+            DocumentMetadata calibreMeta = null;
+            if (fi.hasCalibreMetadata() && !fi.isCalibreResolved()) {
+                Path opfPath = fi.getCalibreOpfPath();
+                if (opfCache.containsKey(opfPath)) {
+                    calibreMeta = opfCache.get(opfPath);
+                } else {
+                    try {
+                        calibreMeta = calibreService.lueMetatiedot(opfPath);
+                    } catch (Throwable ignored) {
+                        calibreMeta = null;
+                    }
+                    opfCache.put(opfPath, calibreMeta);
+                }
+            }
+
+            try {
+                if (fi.isPdf()) {
+                    if (calibreMeta != null) {
+                        var pdfRes = pdfService.lueMetatiedot(fi.getPath());
+                        if (!fi.isCharsetResolved()) {
+                            fi.setHasCharsetError(pdfRes.hasCharsetError());
+                        }
+                        if (!fi.isCalibreResolved() &&
+                                calibreService.eroaaPdfMetatiedoista(calibreMeta, pdfRes.getLowLevelMetadata(), pdfRes.getXmpMetadata())) {
+                            fi.setHasCalibreDiff(true);
+                        }
+                    } else if (!fi.isCharsetResolved()) {
+                        fi.setHasCharsetError(pdfService.onkoMerkistovikaa(fi.getPath()));
+                    }
+                } else if (fi.isEpub() && calibreMeta != null && !fi.isCalibreResolved()) {
+                    DocumentMetadata epubMeta = epubService.lueMetatiedot(fi.getPath());
+                    if (calibreService.eroaaMetatiedoista(calibreMeta, epubMeta)) {
+                        fi.setHasCalibreDiff(true);
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Korruptoitunut tai lukukelvoton tiedosto ohitetaan kaatamatta skannausta
+            }
+
+            if (fi.hasCalibreDiff()) calibreDiffCount++;
+            if (fi.hasCharsetError()) charsetErrorCount++;
+            processed++;
+
+            long now = System.currentTimeMillis();
+            if (now - lastUiRefresh >= 200 || processed == total) {
+                lastUiRefresh = now;
+                final int p = processed;
+                final int cCount = calibreDiffCount;
+                final int eCount = charsetErrorCount;
+                Platform.runLater(() -> {
+                    if (task.isCancelled()) return;
+                    fileListView.refresh();
+                    if (p < total) {
+                        lblStatus.setText("Tarkistetaan metatietoja: " + p + " / " + total + "...");
+                    } else {
+                        lblStatus.setText("Skannaus valmis: " + total + " tiedostoa (Calibre-eroja: " + cCount + ", merkistövirheitä: " + eCount + ").");
+                    }
+                });
+            }
+        }
     }
 
     private void avaaTiedostoKasittelyyn(FileItem item) {
@@ -497,19 +804,47 @@ public class PdfEpubMetaWriterController {
         lblStatus.setText("Luetaan metatietoja tiedostosta: " + item.getFileName());
 
         latausKaynnissa = true;
+        pendingCharsetFix = false;
         try {
             suljeEpubPanelSisainen();
+            avattuPdfVertailuPolku = null;
             if (item.isPdf()) {
+                asetaPdfPaneelitNakyviksi(true);
+                asetaPdfKentatAktiiviseksi(true);
                 var res = pdfService.lueMetatiedot(item.getPath());
-                alkuperainenLow = new DocumentMetadata(res.getLowLevelMetadata());
-                alkuperainenXmp = new DocumentMetadata(res.getXmpMetadata());
 
                 taytaLowKentat(res.getLowLevelMetadata());
                 taytaXmpKentat(res.getXmpMetadata());
+                alkuperainenLow = kerääLowKentat();
+                alkuperainenLow.setDetectedCharset(res.getLowLevelMetadata().getDetectedCharset());
+                alkuperainenXmp = kerääXmpKentat();
+                alkuperainenXmp.setDetectedCharset(res.getXmpMetadata().getDetectedCharset());
 
                 cbLowCharset.setDisable(false);
                 cbLowCharset.getSelectionModel().select("Automaattinen");
                 paivitaMerkistoVaroitus(res.getLowLevelMetadata().getDetectedCharset());
+
+                boolean hasError = res.hasCharsetError() || CharsetFixerService.onkoMerkistoVikaa(
+                        res.getLowLevelMetadata().getDetectedCharset(),
+                        res.getLowLevelMetadata().getTitle(),
+                        res.getLowLevelMetadata().getAuthor(),
+                        res.getLowLevelMetadata().getSubject(),
+                        res.getLowLevelMetadata().getKeywords());
+                if (!item.isCharsetResolved() && item.hasCharsetError() != hasError) {
+                    item.setHasCharsetError(hasError);
+                    fileListView.refresh();
+                }
+
+                if (item.hasCalibreMetadata() && !item.isCalibreResolved()) {
+                    try {
+                        DocumentMetadata calMeta = calibreService.lueMetatiedot(item.getCalibreOpfPath());
+                        boolean calDiff = calibreService.eroaaPdfMetatiedoista(calMeta, res.getLowLevelMetadata(), res.getXmpMetadata());
+                        if (item.hasCalibreDiff() != calDiff) {
+                            item.setHasCalibreDiff(calDiff);
+                            fileListView.refresh();
+                        }
+                    } catch (Throwable ignored) {}
+                }
 
                 btnKopioiXmlToLow.setDisable(false);
                 btnKopioiLowToXml.setDisable(false);
@@ -518,33 +853,88 @@ public class PdfEpubMetaWriterController {
                 btnNimeaTiedosto.setDisable(false);
                 btnEtsiMetadataTekstista.setDisable(false);
                 btnHaeAiMetadataa.setDisable(false);
+                if (btnNaytaCalibreMeta != null) btnNaytaCalibreMeta.setDisable(!item.hasCalibreMetadata());
                 lblStatus.setText("PDF-metatiedot luettu onnistuneesti.");
             } else if (item.isEpub()) {
                 var res = epubService.lueMetatiedot(item.getPath());
-                alkuperainenEpub = new DocumentMetadata(res);
                 taytaEpubKentat(res);
+                alkuperainenEpub = kerääEpubKentat();
                 lblEpubTiedosto.setText("Tiedosto: " + item.getFileName());
                 epubPanel.setVisible(true);
                 epubPanel.setManaged(true);
-
-                // Jos avattu on EPUB, PDF-kentät tyhjennetään tai pidetään selkeänä
-                tyhjennaLowKentat();
-                tyhjennaXmpKentat();
-                cbLowCharset.setDisable(true);
-                if (boxCharsetWarning != null) {
-                    boxCharsetWarning.setVisible(false);
-                    boxCharsetWarning.setManaged(false);
+                if (btnSuljeEpub != null) {
+                    btnSuljeEpub.setVisible(false);
+                    btnSuljeEpub.setManaged(false);
                 }
-                btnKopioiXmlToLow.setDisable(true);
-                btnKopioiLowToXml.setDisable(true);
-                paivitaKenttaSiirtoPainikkeet(false);
+
+                if (item.hasCalibreMetadata() && !item.isCalibreResolved()) {
+                    try {
+                        DocumentMetadata calMeta = calibreService.lueMetatiedot(item.getCalibreOpfPath());
+                        boolean calDiff = calibreService.eroaaMetatiedoista(calMeta, res);
+                        if (item.hasCalibreDiff() != calDiff) {
+                            item.setHasCalibreDiff(calDiff);
+                            fileListView.refresh();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+
+                // Jos samassa hakemistossa on vastaava PDF (esim. Calibre-kirjakansio), näytetään ja ladataan PDF-kentät vertailuun ja kopiointiin
+                Path matchingPdf = epubMatcher.etsiVastaavaPdfTiedosto(item.getPath());
+                if (matchingPdf != null) {
+                    try {
+                        var pdfRes = pdfService.lueMetatiedot(matchingPdf);
+                        avattuPdfVertailuPolku = matchingPdf;
+                        asetaPdfPaneelitNakyviksi(true);
+                        asetaPdfKentatAktiiviseksi(true);
+                        taytaLowKentat(pdfRes.getLowLevelMetadata());
+                        taytaXmpKentat(pdfRes.getXmpMetadata());
+                        alkuperainenLow = kerääLowKentat();
+                        alkuperainenLow.setDetectedCharset(pdfRes.getLowLevelMetadata().getDetectedCharset());
+                        alkuperainenXmp = kerääXmpKentat();
+                        alkuperainenXmp.setDetectedCharset(pdfRes.getXmpMetadata().getDetectedCharset());
+
+                        cbLowCharset.setDisable(false);
+                        cbLowCharset.getSelectionModel().select("Automaattinen");
+                        paivitaMerkistoVaroitus(pdfRes.getLowLevelMetadata().getDetectedCharset());
+                        btnKopioiXmlToLow.setDisable(false);
+                        btnKopioiLowToXml.setDisable(false);
+                        paivitaKenttaSiirtoPainikkeet(true);
+                        paivitaTiedostoLabel(item.getFileName() + "  (PDF: " + matchingPdf.getFileName() + ")");
+                        lblStatus.setText("EPUB-metatiedot ja vastaava PDF (" + matchingPdf.getFileName() + ") luettu.");
+                    } catch (Throwable ignored) {
+                        avattuPdfVertailuPolku = null;
+                    }
+                }
+
+                if (avattuPdfVertailuPolku == null) {
+                    // Ei vastaavaa PDF-tiedostoa -> piilotetaan PDF-paneelit ja näytetään vain EPUB-editointikentät
+                    tyhjennaLowKentat();
+                    tyhjennaXmpKentat();
+                    alkuperainenLow = new DocumentMetadata();
+                    alkuperainenXmp = new DocumentMetadata();
+                    asetaPdfKentatAktiiviseksi(false);
+                    asetaPdfPaneelitNakyviksi(false);
+                    cbLowCharset.setDisable(true);
+                    if (boxCharsetWarning != null) {
+                        boxCharsetWarning.setVisible(false);
+                        boxCharsetWarning.setManaged(false);
+                    }
+                    btnKopioiXmlToLow.setDisable(true);
+                    btnKopioiLowToXml.setDisable(true);
+                    paivitaKenttaSiirtoPainikkeet(false);
+                    lblStatus.setText("EPUB-metatiedot luettu.");
+                }
+
                 btnEtsiEpub.setDisable(true);
                 btnNimeaTiedosto.setDisable(false);
                 btnEtsiMetadataTekstista.setDisable(false);
                 btnHaeAiMetadataa.setDisable(false);
-                lblStatus.setText("EPUB-metatiedot luettu.");
+                if (btnNaytaCalibreMeta != null) btnNaytaCalibreMeta.setDisable(!item.hasCalibreMetadata());
             }
         } catch (Exception e) {
+            e.printStackTrace();
+            tyhjennaKentat();
+            paivitaTiedostoLabel(item.getFileName());
             cbLowCharset.setDisable(true);
             if (boxCharsetWarning != null) {
                 boxCharsetWarning.setVisible(false);
@@ -553,6 +943,7 @@ public class PdfEpubMetaWriterController {
             paivitaKenttaSiirtoPainikkeet(false);
             btnEtsiMetadataTekstista.setDisable(true);
             btnHaeAiMetadataa.setDisable(true);
+            if (btnNaytaCalibreMeta != null) btnNaytaCalibreMeta.setDisable(true);
             DialogHelper.naytaVirhe("Virhe tiedoston luvussa", "Metatietojen luku epäonnistui: " + e.getMessage());
             lblStatus.setText("Virhe luettaessa metatietoja: " + e.getMessage());
         } finally {
@@ -664,10 +1055,18 @@ public class PdfEpubMetaWriterController {
 
             latausKaynnissa = true;
             taytaEpubKentat(meta);
+            alkuperainenEpub = kerääEpubKentat();
             lblEpubTiedosto.setText("Tiedosto: " + valittuEpub.getFileName());
             epubPanel.setVisible(true);
             epubPanel.setManaged(true);
+            if (btnSuljeEpub != null) {
+                btnSuljeEpub.setVisible(true);
+                btnSuljeEpub.setManaged(true);
+            }
+            asetaPdfPaneelitNakyviksi(true);
+            asetaPdfKentatAktiiviseksi(true);
             latausKaynnissa = false;
+            paivitaMuutosTilat();
 
             lblStatus.setText("Vastaava EPUB löydetty ja avattu vertailuun: " + valittuEpub.getFileName());
             DialogHelper.naytaInfo("Vastaava EPUB avattu",
@@ -753,6 +1152,52 @@ public class PdfEpubMetaWriterController {
     }
 
     @FXML
+    private void onNaytaCalibreMeta() {
+        if (nykyinenTiedosto == null || !nykyinenTiedosto.hasCalibreMetadata()) {
+            DialogHelper.naytaInfo(I18n.get("calibre.dialog_title"),
+                    "Valitulle tiedostolle ei löytynyt Calibre metadata.opf -tiedostoa.");
+            return;
+        }
+
+        try {
+            Path opfPath = nykyinenTiedosto.getCalibreOpfPath();
+            DocumentMetadata calibreMeta = calibreService.lueMetatiedot(opfPath);
+            boolean isPdf = nykyinenTiedosto.isPdf();
+            DocumentMetadata currentPrimary = isPdf ? kerääLowKentat() : kerääEpubKentat();
+            DocumentMetadata currentXmp = isPdf ? kerääXmpKentat() : null;
+
+            Window owner = btnNaytaCalibreMeta != null && btnNaytaCalibreMeta.getScene() != null
+                    ? btnNaytaCalibreMeta.getScene().getWindow()
+                    : null;
+
+            Optional<Map<String, String>> valitutOpt = CalibreMetadataDialog.nayta(
+                    owner, opfPath, calibreMeta, currentPrimary, currentXmp, isPdf,
+                    (key, value) -> {
+                        asetaKenttaArvo(key, value, isPdf);
+                        nykyinenTiedosto.setCalibreTransferPending(true);
+                        paivitaMuutosTilat();
+                        fileListView.refresh();
+                        lblStatus.setText(I18n.get(isPdf ? "calibre.status_transferred_pdf" : "calibre.status_transferred_epub") + " (" + key + ")");
+                    });
+
+            if (valitutOpt.isPresent() && !valitutOpt.get().isEmpty()) {
+                Map<String, String> valitut = valitutOpt.get();
+                for (Map.Entry<String, String> entry : valitut.entrySet()) {
+                    asetaKenttaArvo(entry.getKey(), entry.getValue(), isPdf);
+                }
+                nykyinenTiedosto.setCalibreTransferPending(true);
+                paivitaMuutosTilat();
+                fileListView.refresh();
+                lblStatus.setText(I18n.get(isPdf ? "calibre.status_transferred_pdf" : "calibre.status_transferred_epub"));
+            }
+        } catch (Exception e) {
+            DialogHelper.naytaVirhe("Virhe Calibre-metatiedoissa",
+                    "Calibre metadata.opf -tiedoston luku epäonnistui: " + e.getMessage());
+            lblStatus.setText("Virhe Calibre-metatietojen luvussa: " + e.getMessage());
+        }
+    }
+
+    @FXML
     private void onNaytaOhje() {
         Window owner = btnOhje != null && btnOhje.getScene() != null ? btnOhje.getScene().getWindow() : null;
         HelpDialog.nayta(owner);
@@ -800,6 +1245,10 @@ public class PdfEpubMetaWriterController {
         btnEtsiEpub.setText(I18n.get("btn.find_epub"));
         btnEtsiMetadataTekstista.setText(I18n.get("btn.extract_text"));
         btnHaeAiMetadataa.setText(I18n.get("btn.extract_ai"));
+        if (btnNaytaCalibreMeta != null) {
+            btnNaytaCalibreMeta.setText(I18n.get("btn.show_calibre_meta"));
+            btnNaytaCalibreMeta.setTooltip(new Tooltip(I18n.get("calibre.dialog_title")));
+        }
         btnOhje.setText(I18n.get("btn.help"));
 
         // Yläpalkin polkuinfot
@@ -867,6 +1316,9 @@ public class PdfEpubMetaWriterController {
         if (btnKopioiXmpToEpub != null) btnKopioiXmpToEpub.setText(I18n.get("btn.xmp_to_epub"));
 
         lblStatus.setText(I18n.get("status.ready"));
+        if (fileListView != null) {
+            fileListView.refresh();
+        }
     }
 
     private void asetaKenttaArvo(String key, String value, boolean isPdf) {
@@ -898,6 +1350,7 @@ public class PdfEpubMetaWriterController {
     @FXML
     private void onSuljeEpubPanel() {
         suljeEpubPanelSisainen();
+        paivitaMuutosTilat();
     }
 
     private void suljeEpubPanelSisainen() {
@@ -911,55 +1364,170 @@ public class PdfEpubMetaWriterController {
     // Tallennustoiminnot
     @FXML
     private void onTallennaLow() {
-        if (nykyinenTiedosto == null || !nykyinenTiedosto.isPdf()) return;
+        tallennaLowSisainen();
+    }
+
+    private boolean tallennaLowSisainen() {
+        Path targetPdf = haeKohdePdfPolku();
+        if (targetPdf == null) {
+            DialogHelper.naytaInfo("Tallennus", "Ei avattua PDF-tiedostoa, johon matalan tason metatiedot voitaisiin tallentaa.");
+            return false;
+        }
         DocumentMetadata meta = kerääLowKentat();
         try {
-            pdfService.tallennaMatalanTasonMetatiedot(nykyinenTiedosto.getPath(), meta);
+            pdfService.tallennaMatalanTasonMetatiedot(targetPdf, meta);
             meta.setDetectedCharset("UTF-16BE");
             alkuperainenLow = new DocumentMetadata(meta);
+            pendingCharsetFix = false;
+            latausKaynnissa = true;
+            cbLowCharset.getSelectionModel().select("Automaattinen");
+            latausKaynnissa = false;
             lblLowCharset.setText("Tunnistettu: UTF-16BE");
             if (boxCharsetWarning != null) {
                 boxCharsetWarning.setVisible(false);
                 boxCharsetWarning.setManaged(false);
             }
-            lblStatus.setText("Matalan tason PDF-metatiedot tallennettu onnistuneesti (UTF-16BE Unicode).");
+            for (FileItem fi : tiedostot) {
+                if (targetPdf.equals(fi.getPath())) {
+                    fi.markCharsetResolved();
+                    if (fi.isCalibreTransferPending()) {
+                        fi.markCalibreResolved();
+                    }
+                }
+            }
+            if (nykyinenTiedosto != null && nykyinenTiedosto.isPdf()) {
+                nykyinenTiedosto.markCharsetResolved();
+                if (nykyinenTiedosto.isCalibreTransferPending()) {
+                    nykyinenTiedosto.markCalibreResolved();
+                }
+            }
+            fileListView.refresh();
+            lblStatus.setText("Matalan tason PDF-metatiedot tallennettu tiedostoon " + targetPdf.getFileName() + " (UTF-16BE Unicode).");
             paivitaMuutosTilat();
-        } catch (Exception e) {
-            DialogHelper.naytaVirhe("Tallennusvirhe", "Matalan tason metatietojen tallennus epäonnistui: " + e.getMessage());
+            return true;
+        } catch (Throwable e) {
+            e.printStackTrace();
+            String msg = e.getMessage() != null && !e.getMessage().isBlank() ? e.getMessage() : e.getClass().getName();
+            DialogHelper.naytaVirhe("Tallennusvirhe", "Matalan tason metatietojen tallennus epäonnistui: " + msg);
+            palautaAlkuperaisetLowKentat();
+            lblStatus.setText("Matalan tason tallennus epäonnistui — kentät ja tila palautettu alkuperäiseen tilaan.");
+            return false;
         }
+    }
+
+    private void palautaAlkuperaisetLowKentat() {
+        pendingCharsetFix = false;
+        if (nykyinenTiedosto != null) {
+            nykyinenTiedosto.setCalibreTransferPending(false);
+        }
+        latausKaynnissa = true;
+        taytaLowKentat(alkuperainenLow);
+        cbLowCharset.getSelectionModel().select("Automaattinen");
+        if (!alkuperainenLow.getDetectedCharset().isEmpty()) {
+            lblLowCharset.setText("Tunnistettu: " + alkuperainenLow.getDetectedCharset());
+        }
+        paivitaMerkistoVaroitus(alkuperainenLow.getDetectedCharset());
+        latausKaynnissa = false;
+        paivitaMuutosTilat();
+        fileListView.refresh();
     }
 
     @FXML
     private void onTallennaXmp() {
-        if (nykyinenTiedosto == null || !nykyinenTiedosto.isPdf()) return;
+        tallennaXmpSisainen();
+    }
+
+    private boolean tallennaXmpSisainen() {
+        Path targetPdf = haeKohdePdfPolku();
+        if (targetPdf == null) {
+            DialogHelper.naytaInfo("Tallennus", "Ei avattua PDF-tiedostoa, johon XML/XMP-metatiedot voitaisiin tallentaa.");
+            return false;
+        }
         DocumentMetadata meta = kerääXmpKentat();
         try {
-            pdfService.tallennaXmpMetatiedot(nykyinenTiedosto.getPath(), meta);
+            pdfService.tallennaXmpMetatiedot(targetPdf, meta);
+            meta.setDetectedCharset(alkuperainenXmp.getDetectedCharset());
             alkuperainenXmp = new DocumentMetadata(meta);
-            lblStatus.setText("XML/XMP PDF-metatiedot tallennettu onnistuneesti.");
+            for (FileItem fi : tiedostot) {
+                if (targetPdf.equals(fi.getPath()) && fi.isCalibreTransferPending()) {
+                    fi.markCalibreResolved();
+                }
+            }
+            if (nykyinenTiedosto != null && nykyinenTiedosto.isPdf() && nykyinenTiedosto.isCalibreTransferPending()) {
+                nykyinenTiedosto.markCalibreResolved();
+            }
+            fileListView.refresh();
+            lblStatus.setText("XML/XMP PDF-metatiedot tallennettu tiedostoon " + targetPdf.getFileName() + ".");
             paivitaMuutosTilat();
-        } catch (Exception e) {
-            DialogHelper.naytaVirhe("Tallennusvirhe", "XML/XMP metatietojen tallennus epäonnistui: " + e.getMessage());
+            return true;
+        } catch (Throwable e) {
+            e.printStackTrace();
+            String msg = e.getMessage() != null && !e.getMessage().isBlank() ? e.getMessage() : e.getClass().getName();
+            DialogHelper.naytaVirhe("Tallennusvirhe", "XML/XMP metatietojen tallennus epäonnistui: " + msg);
+            palautaAlkuperaisetXmpKentat();
+            lblStatus.setText("XML/XMP-tallennus epäonnistui — kentät ja tila palautettu alkuperäiseen tilaan.");
+            return false;
         }
+    }
+
+    private void palautaAlkuperaisetXmpKentat() {
+        if (nykyinenTiedosto != null) {
+            nykyinenTiedosto.setCalibreTransferPending(false);
+        }
+        latausKaynnissa = true;
+        taytaXmpKentat(alkuperainenXmp);
+        latausKaynnissa = false;
+        paivitaMuutosTilat();
+        fileListView.refresh();
     }
 
     @FXML
     private void onTallennaEpub() {
-        Path targetPath = (nykyinenTiedosto != null && nykyinenTiedosto.isEpub())
-                ? nykyinenTiedosto.getPath()
-                : avattuEpubVertailuPolku;
+        tallennaEpubSisainen();
+    }
 
-        if (targetPath == null) return;
+    private boolean tallennaEpubSisainen() {
+        Path targetPath = haeKohdeEpubPolku();
+        if (targetPath == null) {
+            DialogHelper.naytaInfo("Tallennus", "Ei avattua EPUB-tiedostoa, johon metatiedot voitaisiin tallentaa.");
+            return false;
+        }
 
         DocumentMetadata meta = kerääEpubKentat();
         try {
             epubService.tallennaMetatiedot(targetPath, meta);
             alkuperainenEpub = new DocumentMetadata(meta);
+            for (FileItem fi : tiedostot) {
+                if (targetPath.equals(fi.getPath()) && fi.isCalibreTransferPending()) {
+                    fi.markCalibreResolved();
+                }
+            }
+            if (nykyinenTiedosto != null && nykyinenTiedosto.isEpub() && nykyinenTiedosto.isCalibreTransferPending()) {
+                nykyinenTiedosto.markCalibreResolved();
+            }
+            fileListView.refresh();
             lblStatus.setText("EPUB-metatiedot tallennettu tiedostoon: " + targetPath.getFileName());
             paivitaMuutosTilat();
-        } catch (Exception e) {
-            DialogHelper.naytaVirhe("Tallennusvirhe", "EPUB-metatietojen tallennus epäonnistui: " + e.getMessage());
+            return true;
+        } catch (Throwable e) {
+            e.printStackTrace();
+            String msg = e.getMessage() != null && !e.getMessage().isBlank() ? e.getMessage() : e.getClass().getName();
+            DialogHelper.naytaVirhe("Tallennusvirhe", "EPUB-metatietojen tallennus epäonnistui: " + msg);
+            palautaAlkuperaisetEpubKentat();
+            lblStatus.setText("EPUB-tallennus epäonnistui — kentät ja tila palautettu alkuperäiseen tilaan.");
+            return false;
         }
+    }
+
+    private void palautaAlkuperaisetEpubKentat() {
+        if (nykyinenTiedosto != null) {
+            nykyinenTiedosto.setCalibreTransferPending(false);
+        }
+        latausKaynnissa = true;
+        taytaEpubKentat(alkuperainenEpub);
+        latausKaynnissa = false;
+        paivitaMuutosTilat();
+        fileListView.refresh();
     }
 
     // Kopioinnit kenttäryhmien välillä
@@ -981,6 +1549,7 @@ public class PdfEpubMetaWriterController {
 
     @FXML
     private void onKopioiEpubToLow() {
+        if (haeKohdePdfPolku() == null) return;
         DocumentMetadata epub = kerääEpubKentat();
         taytaLowKentat(epub);
         paivitaMuutosTilat();
@@ -989,6 +1558,7 @@ public class PdfEpubMetaWriterController {
 
     @FXML
     private void onKopioiEpubToXmp() {
+        if (haeKohdePdfPolku() == null) return;
         DocumentMetadata epub = kerääEpubKentat();
         taytaXmpKentat(epub);
         paivitaMuutosTilat();
@@ -997,6 +1567,7 @@ public class PdfEpubMetaWriterController {
 
     @FXML
     private void onKopioiLowToEpub() {
+        if (haeKohdeEpubPolku() == null) return;
         DocumentMetadata low = kerääLowKentat();
         taytaEpubKentat(low);
         paivitaMuutosTilat();
@@ -1005,6 +1576,7 @@ public class PdfEpubMetaWriterController {
 
     @FXML
     private void onKopioiXmpToEpub() {
+        if (haeKohdeEpubPolku() == null) return;
         DocumentMetadata xmp = kerääXmpKentat();
         taytaEpubKentat(xmp);
         paivitaMuutosTilat();
@@ -1177,12 +1749,13 @@ public class PdfEpubMetaWriterController {
 
     @FXML
     private void onValitseMerkisto() {
-        if (latausKaynnissa || nykyinenTiedosto == null || !nykyinenTiedosto.isPdf()) return;
+        Path targetPdf = haeKohdePdfPolku();
+        if (latausKaynnissa || targetPdf == null) return;
         String valittu = cbLowCharset.getValue();
         if (valittu == null) return;
 
         try {
-            DocumentMetadata uusiLow = pdfService.lueMatalanTasonMetatiedot(nykyinenTiedosto.getPath(), valittu);
+            DocumentMetadata uusiLow = pdfService.lueMatalanTasonMetatiedot(targetPdf, valittu);
             latausKaynnissa = true;
             taytaLowKentat(uusiLow);
             latausKaynnissa = false;
@@ -1197,8 +1770,10 @@ public class PdfEpubMetaWriterController {
 
     @FXML
     private void onKorjaaMerkisto() {
-        if (nykyinenTiedosto == null || !nykyinenTiedosto.isPdf()) return;
+        Path targetPdf = haeKohdePdfPolku();
+        if (targetPdf == null) return;
 
+        latausKaynnissa = true;
         tfLowTitle.setText(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(tfLowTitle.getText())));
         tfLowAuthor.setText(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(tfLowAuthor.getText())));
         tfLowPublisher.setText(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(tfLowPublisher.getText())));
@@ -1206,23 +1781,19 @@ public class PdfEpubMetaWriterController {
         tfLowKeywords.setText(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(tfLowKeywords.getText())));
         tfLowDate.setText(CharsetFixerService.siistiTeksti(tfLowDate.getText()));
         tfLowLanguage.setText(CharsetFixerService.siistiTeksti(tfLowLanguage.getText()));
+        latausKaynnissa = false;
 
-        cbLowCharset.getSelectionModel().select("UTF-8");
-        lblLowCharset.setText("Tunnistettu: UTF-16BE (Unicode korjattu)");
-        if (boxCharsetWarning != null) {
-            boxCharsetWarning.setVisible(false);
-            boxCharsetWarning.setManaged(false);
-        }
+        pendingCharsetFix = true;
+        String origCharset = alkuperainenLow.getDetectedCharset().isEmpty() ? "-" : alkuperainenLow.getDetectedCharset();
+        lblLowCharset.setText("Tunnistettu: " + origCharset + " (odottaa tallennusta -> UTF-16BE)");
 
         paivitaMuutosTilat();
-        btnTallennaLow.setDisable(false);
-        nykyinenTiedosto.setDirty(true);
         fileListView.refresh();
-        lblStatus.setText("Merkistö korjattu Unicode-muotoon. Tallenna tiedosto painikkeella 'Tallenna PDF (Matala taso)'.");
+        lblStatus.setText("Merkistö valmisteltu Unicode-muotoon. Tallenna tiedosto painikkeella 'Tallenna PDF (Matala taso)'.");
     }
 
     private void paivitaMerkistoVaroitus(String charsetName) {
-        if (charsetName == null || charsetName.isEmpty() || nykyinenTiedosto == null || !nykyinenTiedosto.isPdf()) {
+        if (charsetName == null || charsetName.isEmpty() || haeKohdePdfPolku() == null) {
             if (boxCharsetWarning != null) {
                 boxCharsetWarning.setVisible(false);
                 boxCharsetWarning.setManaged(false);
@@ -1272,12 +1843,23 @@ public class PdfEpubMetaWriterController {
     }
 
     private void tyhjennaKentat() {
+        pendingCharsetFix = false;
+        avattuPdfVertailuPolku = null;
+        avattuEpubVertailuPolku = null;
+        alkuperainenLow = new DocumentMetadata();
+        alkuperainenXmp = new DocumentMetadata();
+        alkuperainenEpub = new DocumentMetadata();
         tyhjennaLowKentat();
         tyhjennaXmpKentat();
         tyhjennaEpubKentat();
+        suljeEpubPanelSisainen();
+        asetaPdfPaneelitNakyviksi(true);
+        asetaPdfKentatAktiiviseksi(false);
         paivitaTiedostoLabel(null);
         btnEtsiEpub.setDisable(true);
         btnEtsiMetadataTekstista.setDisable(true);
+        btnHaeAiMetadataa.setDisable(true);
+        if (btnNaytaCalibreMeta != null) btnNaytaCalibreMeta.setDisable(true);
         btnNimeaTiedosto.setDisable(true);
         btnKopioiXmlToLow.setDisable(true);
         btnKopioiLowToXml.setDisable(true);

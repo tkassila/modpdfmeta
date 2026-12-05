@@ -34,14 +34,21 @@ public class PdfMetadataService {
     public static class PdfReadResult {
         private final DocumentMetadata lowLevelMetadata;
         private final DocumentMetadata xmpMetadata;
+        private final boolean hasCharsetError;
 
         public PdfReadResult(DocumentMetadata lowLevelMetadata, DocumentMetadata xmpMetadata) {
+            this(lowLevelMetadata, xmpMetadata, false);
+        }
+
+        public PdfReadResult(DocumentMetadata lowLevelMetadata, DocumentMetadata xmpMetadata, boolean hasCharsetError) {
             this.lowLevelMetadata = lowLevelMetadata;
             this.xmpMetadata = xmpMetadata;
+            this.hasCharsetError = hasCharsetError;
         }
 
         public DocumentMetadata getLowLevelMetadata() { return lowLevelMetadata; }
         public DocumentMetadata getXmpMetadata() { return xmpMetadata; }
+        public boolean hasCharsetError() { return hasCharsetError; }
     }
 
     /**
@@ -54,9 +61,10 @@ public class PdfMetadataService {
     public PdfReadResult lueMetatiedot(Path path, String forcedCharset) throws Exception {
         File file = path.toFile();
         try (PDDocument document = Loader.loadPDF(file)) {
+            boolean charsetError = onkoMerkistovikaa(document);
             DocumentMetadata low = lueMatalanTasonMetatiedot(document, forcedCharset);
             DocumentMetadata xmp = lueXmpMetatiedot(document);
-            return new PdfReadResult(low, xmp);
+            return new PdfReadResult(low, xmp, charsetError);
         }
     }
 
@@ -68,6 +76,92 @@ public class PdfMetadataService {
         try (PDDocument document = Loader.loadPDF(file)) {
             return lueMatalanTasonMetatiedot(document, forcedCharset);
         }
+    }
+
+    /**
+     * Tarkistaa nopeasti, onko PDF-tiedoston metatiedoissa merkistövikaa (esim. Windows-1252, ISO-8859 tai Mojibake).
+     */
+    public boolean onkoMerkistovikaa(Path path) {
+        if (path == null) return false;
+        File file = path.toFile();
+        if (!file.exists() || !file.isFile() || file.length() == 0) return false;
+
+        try (PDDocument document = Loader.loadPDF(file)) {
+            return onkoMerkistovikaa(document);
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private boolean onkoMerkistovikaa(PDDocument document) {
+        if (document == null) return false;
+        try {
+            PDDocumentInformation info = document.getDocumentInformation();
+            if (info == null) return false;
+            COSDictionary cosDict = info.getCOSObject();
+            if (cosDict == null) return false;
+
+            COSString titleItem = getCosString(cosDict, COSName.TITLE);
+            COSString authorItem = getCosString(cosDict, COSName.AUTHOR);
+            COSString creatorItem = getCosString(cosDict, COSName.CREATOR);
+            if (creatorItem == null) creatorItem = getCosString(cosDict, COSName.PRODUCER);
+            COSString kwItem = getCosString(cosDict, COSName.KEYWORDS);
+            COSString subjectItem = getCosString(cosDict, COSName.SUBJECT);
+
+            COSString[] items = new COSString[]{titleItem, authorItem, creatorItem, kwItem, subjectItem};
+            ByteArrayOutputStream combinedStream = new ByteArrayOutputStream();
+            boolean hasNonUtf16 = false;
+
+            for (COSString item : items) {
+                if (item != null) {
+                    byte[] b = item.getBytes();
+                    if (b != null && b.length > 0) {
+                        if (b.length >= 2 && (b[0] & 0xFF) == 0xFE && (b[1] & 0xFF) == 0xFF) {
+                            String text = new String(b, 2, b.length - 2, StandardCharsets.UTF_16BE);
+                            if (CharsetFixerService.sisaltaaMojibakea(text)) {
+                                return true;
+                            }
+                        } else {
+                            hasNonUtf16 = true;
+                            combinedStream.write(b, 0, b.length);
+                            combinedStream.write(' ');
+                        }
+                    }
+                }
+            }
+
+            if (!hasNonUtf16) {
+                return false;
+            }
+
+            byte[] rawBytes = combinedStream.toByteArray();
+            if (rawBytes.length == 0) {
+                return false;
+            }
+
+            String detected = CharsetFixerService.tunnistaYhteinenMerkisto(rawBytes);
+            if (detected != null) {
+                String upper = detected.toUpperCase();
+                boolean onStandardiUtf = upper.contains("UTF-8") || upper.contains("UTF-16");
+                boolean onVierasMerkisto = upper.contains("WINDOWS") || upper.contains("ISO-8859");
+                if (!onStandardiUtf || onVierasMerkisto) {
+                    return true;
+                }
+            }
+
+            for (COSString item : items) {
+                if (item != null) {
+                    var r = CharsetFixerService.tunnistaJaDekoodaa(item.getBytes(), detected);
+                    if (r != null) {
+                        if (CharsetFixerService.onkoMerkistoVikaa(r.getCharset(), r.getText())) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     /**
@@ -223,10 +317,12 @@ public class PdfMetadataService {
 
             // dc:date tai xmp:CreateDate
             Matcher mDate = Pattern.compile("<dc:date>[\\s\\S]*?<rdf:li[^>]*>(.*?)</rdf:li>[\\s\\S]*?</dc:date>", Pattern.CASE_INSENSITIVE).matcher(xmlText);
-            if (!mDate.find()) {
+            boolean dateFound = mDate.find();
+            if (!dateFound) {
                 mDate = Pattern.compile("<xmp:CreateDate>(.*?)</xmp:CreateDate>", Pattern.CASE_INSENSITIVE).matcher(xmlText);
+                dateFound = mDate.find();
             }
-            if (mDate.find()) {
+            if (dateFound) {
                 String d = mDate.group(1).trim();
                 Matcher ym = Pattern.compile("\\b(19\\d\\d|20\\d\\d)\\b").matcher(d);
                 if (ym.find()) {
@@ -234,6 +330,12 @@ public class PdfMetadataService {
                 } else {
                     meta.setDate(d);
                 }
+            }
+
+            // dc:description
+            Matcher mDesc = Pattern.compile("<dc:description>[\\s\\S]*?<rdf:li[^>]*>(.*?)</rdf:li>[\\s\\S]*?</dc:description>", Pattern.CASE_INSENSITIVE).matcher(xmlText);
+            if (mDesc.find()) {
+                meta.setSubject(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(CharsetFixerService.puraXmlEntiteetit(mDesc.group(1)))));
             }
 
             // dc:subject
@@ -246,7 +348,9 @@ public class PdfMetadataService {
                     if (!tag.isEmpty()) tags.add(tag);
                 }
                 meta.setKeywords(String.join(", ", tags));
-                meta.setSubject(meta.getKeywords());
+                if (meta.getSubject().isEmpty()) {
+                    meta.setSubject(meta.getKeywords());
+                }
             }
 
             // dc:language
@@ -291,29 +395,31 @@ public class PdfMetadataService {
                 }
                 COSDictionary dict = info.getCOSObject();
 
-                asetaUnicodeKentta(dict, COSName.TITLE, meta.getTitle());
-                asetaUnicodeKentta(dict, COSName.AUTHOR, meta.getAuthor());
-                asetaUnicodeKentta(dict, COSName.SUBJECT, meta.getSubject());
-                asetaUnicodeKentta(dict, COSName.KEYWORDS, meta.getKeywords());
-                asetaUnicodeKentta(dict, COSName.CREATOR, meta.getPublisher());
+                asetaUnicodeKentta(dict, COSName.TITLE, CharsetFixerService.siistiTeksti(meta.getTitle()));
+                asetaUnicodeKentta(dict, COSName.AUTHOR, CharsetFixerService.siistiTeksti(meta.getAuthor()));
+                asetaUnicodeKentta(dict, COSName.SUBJECT, CharsetFixerService.siistiTeksti(meta.getSubject()));
+                asetaUnicodeKentta(dict, COSName.KEYWORDS, CharsetFixerService.siistiTeksti(meta.getKeywords()));
+                asetaUnicodeKentta(dict, COSName.CREATOR, CharsetFixerService.siistiTeksti(meta.getPublisher()));
 
-                if (!meta.getDate().isEmpty()) {
+                String cleanDate = CharsetFixerService.siistiTeksti(meta.getDate());
+                if (!cleanDate.isEmpty()) {
                     Calendar cal = Calendar.getInstance();
                     try {
-                        String digits = meta.getDate().replaceAll("[^0-9]", "");
+                        String digits = cleanDate.replaceAll("[^0-9]", "");
                         if (digits.length() >= 4) {
                             int yr = Integer.parseInt(digits.substring(0, 4));
                             cal.set(Calendar.YEAR, yr);
                             info.setCreationDate(cal);
                         }
                     } catch (Exception ignored) {}
+                } else {
+                    info.setCreationDate(null);
                 }
 
-                if (!meta.getLanguage().isEmpty()) {
-                    PDDocumentCatalog catalog = document.getDocumentCatalog();
-                    if (catalog != null) {
-                        catalog.setLanguage(meta.getLanguage());
-                    }
+                String cleanLang = CharsetFixerService.siistiTeksti(meta.getLanguage());
+                PDDocumentCatalog catalog = document.getDocumentCatalog();
+                if (catalog != null) {
+                    catalog.setLanguage(cleanLang.isEmpty() ? null : cleanLang);
                 }
 
                 document.setDocumentInformation(info);
@@ -358,29 +464,39 @@ public class PdfMetadataService {
                 PDDocumentCatalog catalog = document.getDocumentCatalog();
                 if (catalog == null) return;
 
+                String cleanTitle = CharsetFixerService.siistiTeksti(meta.getTitle());
+                String cleanAuthor = CharsetFixerService.siistiTeksti(meta.getAuthor());
+                String cleanPublisher = CharsetFixerService.siistiTeksti(meta.getPublisher());
+                String cleanSubject = CharsetFixerService.siistiTeksti(meta.getSubject());
+                String cleanKeywords = CharsetFixerService.siistiTeksti(meta.getKeywords());
+                String cleanDate = CharsetFixerService.siistiTeksti(meta.getDate());
+                String cleanLanguage = CharsetFixerService.siistiTeksti(meta.getLanguage());
+
                 XMPMetadata xmp = XMPMetadata.createXMPMetadata();
                 DublinCoreSchema dc = xmp.createAndAddDublinCoreSchema();
-                dc.setTitle(meta.getTitle());
-                if (!meta.getAuthor().isEmpty()) {
-                    dc.addCreator(meta.getAuthor());
+                if (!cleanTitle.isEmpty()) {
+                    dc.setTitle(cleanTitle);
                 }
-                if (!meta.getPublisher().isEmpty()) {
-                    dc.addPublisher(meta.getPublisher());
+                if (!cleanAuthor.isEmpty()) {
+                    dc.addCreator(cleanAuthor);
                 }
-                if (!meta.getSubject().isEmpty()) {
-                    dc.setDescription(meta.getSubject());
+                if (!cleanPublisher.isEmpty()) {
+                    dc.addPublisher(cleanPublisher);
                 }
-                if (!meta.getKeywords().isEmpty()) {
-                    String[] parts = meta.getKeywords().split("[,;]");
+                if (!cleanSubject.isEmpty()) {
+                    dc.setDescription(cleanSubject);
+                }
+                if (!cleanKeywords.isEmpty()) {
+                    String[] parts = cleanKeywords.split("[,;]");
                     for (String part : parts) {
                         String trim = part.trim();
                         if (!trim.isEmpty()) dc.addSubject(trim);
                     }
                 }
-                if (!meta.getDate().isEmpty()) {
+                if (!cleanDate.isEmpty()) {
                     Calendar cal = Calendar.getInstance();
                     try {
-                        String digits = meta.getDate().replaceAll("[^0-9]", "");
+                        String digits = cleanDate.replaceAll("[^0-9]", "");
                         if (digits.length() >= 4) {
                             int yr = Integer.parseInt(digits.substring(0, 4));
                             cal.set(Calendar.YEAR, yr);
@@ -388,12 +504,14 @@ public class PdfMetadataService {
                     } catch (Exception ignored) {}
                     dc.addDate(cal);
                 }
-                if (!meta.getLanguage().isEmpty()) {
-                    dc.addLanguage(meta.getLanguage());
+                if (!cleanLanguage.isEmpty()) {
+                    dc.addLanguage(cleanLanguage);
                 }
 
                 AdobePDFSchema pdf = xmp.createAndAddAdobePDFSchema();
-                pdf.setKeywords(meta.getKeywords());
+                if (!cleanKeywords.isEmpty()) {
+                    pdf.setKeywords(cleanKeywords);
+                }
 
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 new XmpSerializer().serialize(xmp, baos, true);

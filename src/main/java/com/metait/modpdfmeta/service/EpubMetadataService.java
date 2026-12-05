@@ -27,47 +27,64 @@ public class EpubMetadataService {
         DocumentMetadata meta = new DocumentMetadata();
         File file = path.toFile();
 
-        try (FileInputStream fis = new FileInputStream(file)) {
-            Book book = (new EpubReader()).readEpub(fis);
-            Metadata epubMeta = book.getMetadata();
-            if (epubMeta != null) {
-                // Otsikko
-                if (!epubMeta.getTitles().isEmpty()) {
-                    meta.setTitle(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(epubMeta.getTitles().get(0))));
-                }
-
-                // Kirjailijat
-                if (!epubMeta.getAuthors().isEmpty()) {
-                    String authors = epubMeta.getAuthors().stream()
-                            .map(a -> (a.getFirstname() + " " + a.getLastname()).trim())
-                            .filter(s -> !s.isEmpty())
-                            .collect(Collectors.joining(", "));
-                    meta.setAuthor(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(authors)));
-                }
-
-                // Kustantajat
-                if (!epubMeta.getPublishers().isEmpty()) {
-                    meta.setPublisher(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(String.join(", ", epubMeta.getPublishers()))));
-                }
-
-                // Aiheet / avainsanat
-                if (!epubMeta.getSubjects().isEmpty()) {
-                    meta.setKeywords(String.join(", ", epubMeta.getSubjects()));
-                    meta.setSubject(meta.getKeywords());
-                }
-
-                // Kieli
-                if (epubMeta.getLanguage() != null) {
-                    meta.setLanguage(epubMeta.getLanguage().trim().toLowerCase());
-                }
-
-                // Päivämäärä
-                if (!epubMeta.getDates().isEmpty()) {
-                    meta.setDate(epubMeta.getDates().get(0).getValue());
-                }
-
-                meta.setDetectedCharset("UTF-8 (EPUB OPF)");
+        Book book = null;
+        // Luetaan ensisijaisesti kevyellä lazy-tilalla (ei pura kuvia/HTML-sivuja muistiin)
+        net.sf.jazzlib.ZipFile zipFile = null;
+        try {
+            zipFile = new net.sf.jazzlib.ZipFile(file);
+            book = (new EpubReader()).readEpubLazy(zipFile, "UTF-8");
+        } catch (Throwable ignored) {
+            book = null;
+        } finally {
+            if (zipFile != null) {
+                try { zipFile.close(); } catch (Exception ignored) {}
             }
+        }
+
+        if (book == null) {
+            try (FileInputStream fis = new FileInputStream(file)) {
+                book = (new EpubReader()).readEpub(fis);
+            }
+        }
+
+        Metadata epubMeta = book.getMetadata();
+        if (epubMeta != null) {
+            // Otsikko
+            if (!epubMeta.getTitles().isEmpty()) {
+                meta.setTitle(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(epubMeta.getTitles().get(0))));
+            }
+
+            // Kirjailijat
+            if (!epubMeta.getAuthors().isEmpty()) {
+                String authors = epubMeta.getAuthors().stream()
+                        .map(a -> (a.getFirstname() + " " + a.getLastname()).trim())
+                        .filter(s -> !s.isEmpty())
+                        .collect(Collectors.joining(", "));
+                meta.setAuthor(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(authors)));
+            }
+
+            // Kustantajat
+            if (!epubMeta.getPublishers().isEmpty()) {
+                meta.setPublisher(CharsetFixerService.siistiTeksti(CharsetFixerService.korjaaMojibake(String.join(", ", epubMeta.getPublishers()))));
+            }
+
+            // Aiheet / avainsanat
+            if (!epubMeta.getSubjects().isEmpty()) {
+                meta.setKeywords(String.join(", ", epubMeta.getSubjects()));
+                meta.setSubject(meta.getKeywords());
+            }
+
+            // Kieli
+            if (epubMeta.getLanguage() != null) {
+                meta.setLanguage(epubMeta.getLanguage().trim().toLowerCase());
+            }
+
+            // Päivämäärä
+            if (!epubMeta.getDates().isEmpty()) {
+                meta.setDate(epubMeta.getDates().get(0).getValue());
+            }
+
+            meta.setDetectedCharset("UTF-8 (EPUB OPF)");
         }
         return meta;
     }
@@ -128,7 +145,10 @@ public class EpubMetadataService {
             epubMeta.setLanguage(meta.getLanguage());
         }
 
-        Path tempFile = Files.createTempFile("modpdfmeta_epub_", ".tmp");
+        Path parent = path.getParent();
+        Path tempFile = (parent != null && Files.isWritable(parent))
+                ? Files.createTempFile(parent, "modpdfmeta_epub_", ".tmp")
+                : Files.createTempFile("modpdfmeta_epub_", ".tmp");
         try {
             try (FileOutputStream fos = new FileOutputStream(tempFile.toFile())) {
                 (new EpubWriter()).write(book, fos);

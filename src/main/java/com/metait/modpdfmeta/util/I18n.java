@@ -53,6 +53,7 @@ public class I18n {
         add("btn.find_epub", "Etsi vastaavaa .epub dokumenttia", "Find matching .epub document", "Hitta matchande .epub-dokument", "Passendes .epub suchen", "Trouver .epub correspondant", "Buscar .epub correspondiente");
         add("btn.extract_text", "Etsi metadataa tekstistä", "Extract metadata from text", "Hämta metadata från text", "Metadaten aus Text suchen", "Extraire métadonnées du texte", "Extraer metadatos del texto");
         add("btn.extract_ai", "Hae ai metadataa", "Fetch AI metadata", "Hämta AI-metadata", "KI-Metadaten abrufen", "Extraire métadonnées via IA", "Obtener metadatos con IA");
+        add("btn.show_calibre_meta", "Näytä calibre meta", "Show Calibre meta", "Visa Calibre-meta", "Calibre-Meta anzeigen", "Afficher méta Calibre", "Mostrar meta Calibre");
         add("btn.help", "❓ Ohje", "❓ Help", "❓ Hjälp", "❓ Hilfe", "❓ Aide", "❓ Ayuda");
 
         // Yläpalkin infotekstit
@@ -101,6 +102,74 @@ public class I18n {
         // Tilapalkki ja viestit
         add("status.ready", "Valmis.", "Ready.", "Klar.", "Bereit.", "Prêt.", "Listo.");
         add("status.saved", "Tiedot tallennettu onnistuneesti.", "Data saved successfully.", "Uppgifterna sparades.", "Daten erfolgreich gespeichert.", "Données enregistrées avec succès.", "Datos guardados con éxito.");
+
+        // Calibre metadata.opf
+        add("calibre.tooltip_diff",
+                "Calibre metadata.opf eroaa tiedoston metatiedoista. Avaa 'Näytä calibre meta'.",
+                "Calibre metadata.opf differs from file metadata. Open 'Show Calibre meta'.",
+                "Calibre metadata.opf skiljer sig från filens metadata. Öppna 'Visa Calibre-meta'.",
+                "Calibre metadata.opf weicht von den Dateimetadaten ab. Öffnen Sie 'Calibre-Meta anzeigen'.",
+                "Calibre metadata.opf diffère des métadonnées du fichier. Ouvrez 'Afficher méta Calibre'.",
+                "Calibre metadata.opf difiere de los metadatos del archivo. Abra 'Mostrar meta Calibre'.");
+        add("calibre.dialog_title",
+                "Calibre-metatiedot (metadata.opf)",
+                "Calibre Metadata (metadata.opf)",
+                "Calibre-metadata (metadata.opf)",
+                "Calibre-Metadaten (metadata.opf)",
+                "Métadonnées Calibre (metadata.opf)",
+                "Metadatos de Calibre (metadata.opf)");
+        add("calibre.dialog_header_pdf",
+                "Calibre-hakemistosta löytynyt metadata.opf.\nValitse kentät ja paina 'Siirrä pdf:n metadataan' viedäksesi tiedot PDF:n matalan tason (raw) kenttiin.",
+                "Found metadata.opf in Calibre book directory.\nSelect fields and click 'Transfer to PDF metadata' to copy them into PDF low-level (raw) fields.",
+                "Hittade metadata.opf i Calibre-mappen.\nVälj fält och klicka på 'Överför till PDF-metadata' för att kopiera till PDF:s rådatafält (raw).",
+                "metadata.opf im Calibre-Buchordner gefunden.\nFelder wählen und auf 'In PDF-Metadaten übernehmen' klicken, um sie in die Low-Level-Felder (raw) zu kopieren.",
+                "Fichier metadata.opf trouvé dans le dossier Calibre.\nSélectionnez les champs et cliquez sur 'Transférer vers métadonnées PDF' pour les copier dans les champs bruts (raw).",
+                "Se encontró metadata.opf en la carpeta de Calibre.\nSeleccione los campos y pulse 'Transferir a metadatos PDF' para copiarlos a los campos de bajo nivel (raw).");
+        add("calibre.dialog_header_epub",
+                "Calibre-hakemistosta löytynyt metadata.opf.\nValitse kentät ja paina 'Siirrä epub:n metadataan' viedäksesi tiedot EPUB-metatietokenttiin.",
+                "Found metadata.opf in Calibre book directory.\nSelect fields and click 'Transfer to EPUB metadata' to copy them into EPUB metadata fields.",
+                "Hittade metadata.opf i Calibre-mappen.\nVälj fält och klicka på 'Överför till EPUB-metadata' för att kopiera till EPUB-fälten.",
+                "metadata.opf im Calibre-Buchordner gefunden.\nFelder wählen und auf 'In EPUB-Metadaten übernehmen' klicken, um sie in die EPUB-Felder zu kopieren.",
+                "Fichier metadata.opf trouvé dans le dossier Calibre.\nSélectionnez les champs et cliquez sur 'Transférer vers métadonnées EPUB' pour les copier dans les champs EPUB.",
+                "Se encontró metadata.opf en la carpeta de Calibre.\nSeleccione los campos y pulse 'Transferir a metadatos EPUB' para copiarlos a los campos EPUB.");
+        add("calibre.col_select", "Siirrä", "Select", "Välj", "Wählen", "Choisir", "Sel.");
+        add("calibre.col_field", "Kenttä", "Field", "Fält", "Feld", "Champ", "Campo");
+        add("calibre.col_current_pdf", "Nykyinen (Raw / XML)", "Current (Raw / XML)", "Nuvarande (Raw / XML)", "Aktuell (Raw / XML)", "Actuel (Raw / XML)", "Actual (Raw / XML)");
+        add("calibre.col_current_epub", "Nykyinen (EPUB)", "Current (EPUB)", "Nuvarande (EPUB)", "Aktuell (EPUB)", "Actuel (EPUB)", "Actual (EPUB)");
+        add("calibre.col_calibre", "Calibre (metadata.opf)", "Calibre (metadata.opf)", "Calibre (metadata.opf)", "Calibre (metadata.opf)", "Calibre (metadata.opf)", "Calibre (metadata.opf)");
+        add("calibre.col_action", "Toiminto", "Action", "Åtgärd", "Aktion", "Action", "Acción");
+        add("calibre.btn_transfer_field", "◄ Siirrä", "◄ Transfer", "◄ Överför", "◄ Übernehmen", "◄ Transférer", "◄ Transferir");
+        add("calibre.btn_transfer_field_done", "✓ Siirretty", "✓ Transferred", "✓ Överförd", "✓ Übernommen", "✓ Transféré", "✓ Transferido");
+        add("calibre.tooltip_transfer_field_pdf",
+                "Siirrä vain tämä kenttä PDF:n matalan tason (raw) metadataan",
+                "Transfer only this field to PDF low-level (raw) metadata",
+                "Överför endast detta fält till PDF:s rådata (raw)",
+                "Nur dieses Feld in die Low-Level-Metadaten (raw) der PDF übernehmen",
+                "Transférer uniquement ce champ vers les métadonnées brutes (raw) du PDF",
+                "Transferir solo este campo a los metadatos de bajo nivel (raw) del PDF");
+        add("calibre.tooltip_transfer_field_epub",
+                "Siirrä vain tämä kenttä EPUB:n metadataan",
+                "Transfer only this field to EPUB metadata",
+                "Överför endast detta fält till EPUB-metadata",
+                "Nur dieses Feld in die EPUB-Metadaten übernehmen",
+                "Transférer uniquement ce champ vers les métadonnées EPUB",
+                "Transferir solo este campo a los metadatos EPUB");
+        add("calibre.btn_transfer_pdf", "Siirrä pdf:n metadataan", "Transfer to PDF metadata", "Överför till PDF-metadata", "In PDF-Metadaten übernehmen", "Transférer vers métadonnées PDF", "Transferir a metadatos PDF");
+        add("calibre.btn_transfer_epub", "Siirrä epub:n metadataan", "Transfer to EPUB metadata", "Överför till EPUB-metadata", "In EPUB-Metadaten übernehmen", "Transférer vers métadonnées EPUB", "Transferir a metadatos EPUB");
+        add("calibre.status_transferred_pdf",
+                "Calibre-metatiedot siirretty PDF:n matalan tason (raw) kenttiin.",
+                "Calibre metadata transferred to PDF low-level (raw) fields.",
+                "Calibre-metadata överförd till PDF:s rådatafält (raw).",
+                "Calibre-Metadaten in die Low-Level-Felder (raw) der PDF übernommen.",
+                "Métadonnées Calibre transférées vers les champs bruts (raw) du PDF.",
+                "Metadatos de Calibre transferidos a los campos de bajo nivel (raw) del PDF.");
+        add("calibre.status_transferred_epub",
+                "Calibre-metatiedot siirretty EPUB-kenttiin.",
+                "Calibre metadata transferred to EPUB fields.",
+                "Calibre-metadata överförd till EPUB-fälten.",
+                "Calibre-Metadaten in die EPUB-Felder übernommen.",
+                "Métadonnées Calibre transférées vers les champs EPUB.",
+                "Metadatos de Calibre transferidos a los campos EPUB.");
     }
 
     private static void add(String key, String fi, String en, String sv, String de, String fr, String es) {

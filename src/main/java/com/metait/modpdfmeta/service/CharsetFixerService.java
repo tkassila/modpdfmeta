@@ -29,6 +29,38 @@ public class CharsetFixerService {
     }
 
     /**
+     * Tarkistaa sisältääkö teksti tyypillisiä mojibake-merkkejä tai korruptoituneita merkkejä.
+     */
+    public static boolean sisaltaaMojibakea(String text) {
+        if (text == null || text.isEmpty()) return false;
+        return text.contains("Ã¤") || text.contains("Ã¶") || text.contains("Ã¥") ||
+                text.contains("Ã„") || text.contains("Ã–") || text.contains("Ã…") ||
+                text.contains("â€“") || text.contains("Â") || text.contains("\uFFFD");
+    }
+
+    /**
+     * Tarkistaa onko merkistö ei-standardi (kuten Windows-1252 tai ISO-8859) tai sisältääkö teksti mojibakea.
+     */
+    public static boolean onkoMerkistoVikaa(String charsetName, String... tekstit) {
+        if (charsetName != null && !charsetName.isEmpty()) {
+            String upper = charsetName.toUpperCase();
+            boolean onStandardiUtf = upper.contains("UTF-8") || upper.contains("UTF-16");
+            boolean onVierasMerkisto = upper.contains("WINDOWS") || upper.contains("ISO-8859");
+            if (!onStandardiUtf || onVierasMerkisto) {
+                return true;
+            }
+        }
+        if (tekstit != null) {
+            for (String t : tekstit) {
+                if (sisaltaaMojibakea(t)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Tunnistaa ja purkaa kaksoiskoodatun mojibake-tekstin (esim. UTF-8 tulkittuna Windows-1252:ksi).
      * Esimerkki: "Ã¤" -> "ä", "Ã¶" -> "ö", "Ã¥" -> "å", "â€“" -> "–".
      */
@@ -147,9 +179,18 @@ public class CharsetFixerService {
         }
     }
 
+    /**
+     * Poistaa XML:lle ja metatiedoille kelpaamattomat kontrollimerkit (esim. 0x00-0x08, 0x0B-0x0C, 0x0E-0x1F, 0x7F),
+     * joita voi päätyä tekstiin mm. viallisten PDF-fonttien (No Unicode mapping) kautta.
+     */
+    public static String poistaKontrollimerkit(String text) {
+        if (text == null || text.isEmpty()) return "";
+        return text.replaceAll("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\uFFFE\\uFFFF]", "");
+    }
+
     public static String siistiTeksti(String text) {
         if (text == null) return "";
-        return text.replace("\u0000", "")
+        return poistaKontrollimerkit(text)
                 .replaceAll("\\s+", " ")
                 .trim();
     }
