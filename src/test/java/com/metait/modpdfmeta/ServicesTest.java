@@ -1,11 +1,19 @@
 package com.metait.modpdfmeta;
 
+import com.metait.modpdfmeta.model.DocumentMetadata;
 import com.metait.modpdfmeta.service.AiMetadataExtractorService;
 import com.metait.modpdfmeta.service.CharsetFixerService;
 import com.metait.modpdfmeta.service.EpubMatcherService;
+import com.metait.modpdfmeta.service.EpubMetadataService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.FileOutputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -143,5 +151,95 @@ public class ServicesTest {
         assertEquals(com.metait.modpdfmeta.util.I18n.Language.SV, com.metait.modpdfmeta.util.I18n.Language.fromCode("sv"));
         assertEquals("FI", com.metait.modpdfmeta.util.I18n.Language.FI.getDisplayLabel());
         assertEquals("Suomi", com.metait.modpdfmeta.util.I18n.Language.FI.getNativeName());
+    }
+
+    private void luoTestiEpub(Path epubPath, byte[] opfBytes) throws Exception {
+        String containerXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n" +
+                "  <rootfiles>\n" +
+                "    <rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\n" +
+                "  </rootfiles>\n" +
+                "</container>";
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(epubPath.toFile()))) {
+            zos.putNextEntry(new ZipEntry("mimetype"));
+            zos.write("application/epub+zip".getBytes(StandardCharsets.US_ASCII));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("META-INF/container.xml"));
+            zos.write(containerXml.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("OEBPS/content.opf"));
+            zos.write(opfBytes);
+            zos.closeEntry();
+        }
+    }
+
+    @Test
+    public void testEpubMerkistovikaTunnistusJaTallennus(@TempDir Path tempDir) throws Exception {
+        EpubMetadataService epubService = new EpubMetadataService();
+
+        // 1. Puhdas UTF-8 EPUB -> ei merkistövikaa
+        Path utf8Epub = tempDir.resolve("clean_utf8.epub");
+        String utf8Opf = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\">\n" +
+                "  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n" +
+                "    <dc:title>Seitsemän veljestä</dc:title>\n" +
+                "    <dc:creator>Aleksis Kivi</dc:creator>\n" +
+                "  </metadata>\n" +
+                "  <manifest/><spine/>\n" +
+                "</package>";
+        luoTestiEpub(utf8Epub, utf8Opf.getBytes(StandardCharsets.UTF_8));
+        assertFalse(epubService.onkoMerkistovikaa(utf8Epub), "Puhtaan UTF-8 EPUBin ei pidä ilmoittaa merkistövikana");
+
+        // 2. Windows-1252 encoding-määrite ja raakatavut -> merkistövika
+        Path win1252Epub = tempDir.resolve("win1252.epub");
+        String winOpf = "<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n" +
+                "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\">\n" +
+                "  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n" +
+                "    <dc:title>Sää ja yö</dc:title>\n" +
+                "    <dc:creator>Mäkinen</dc:creator>\n" +
+                "  </metadata>\n" +
+                "  <manifest/><spine/>\n" +
+                "</package>";
+        luoTestiEpub(win1252Epub, winOpf.getBytes(Charset.forName("windows-1252")));
+        assertTrue(epubService.onkoMerkistovikaa(win1252Epub), "Windows-1252 EPUBin pitää näkyä merkistövikana");
+        var info = epubService.tarkistaOpfMerkisto(win1252Epub);
+        assertTrue(info.hasCharsetError());
+
+        // 3. Raaka Windows-1252 ilman encoding-otsikkoa (virheelliset UTF-8-tavut) -> merkistövika + pakotettu Windows-1252 dekoodaus
+        Path rawWinEpub = tempDir.resolve("raw_win1252.epub");
+        String rawWinOpf = "<?xml version=\"1.0\"?>\n" +
+                "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\">\n" +
+                "  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n" +
+                "    <dc:title>Ääkköset ja öljy</dc:title>\n" +
+                "  </metadata>\n" +
+                "  <manifest/><spine/>\n" +
+                "</package>";
+        luoTestiEpub(rawWinEpub, rawWinOpf.getBytes(Charset.forName("windows-1252")));
+        assertTrue(epubService.onkoMerkistovikaa(rawWinEpub), "Virheellisten UTF-8-tavujen EPUBissa pitää näkyä merkistövikana");
+        DocumentMetadata forcedWin = epubService.lueMetatiedot(rawWinEpub, "Windows-1252");
+        assertEquals("Ääkköset ja öljy", forcedWin.getTitle());
+        assertTrue(forcedWin.getDetectedCharset().toUpperCase().contains("WINDOWS-1252"));
+
+        // 4. Mojibake UTF-8 EPUB -> merkistövika, ja tallennuksen jälkeen merkistövika poistuu
+        Path mojibakeEpub = tempDir.resolve("mojibake.epub");
+        String mojibakeOpf = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\">\n" +
+                "  <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n" +
+                "    <dc:title>TÃ¤mÃ¤ on kirja</dc:title>\n" +
+                "    <dc:creator>TekijÃ¤</dc:creator>\n" +
+                "  </metadata>\n" +
+                "  <manifest/><spine/>\n" +
+                "</package>";
+        luoTestiEpub(mojibakeEpub, mojibakeOpf.getBytes(StandardCharsets.UTF_8));
+        assertTrue(epubService.onkoMerkistovikaa(mojibakeEpub), "Mojibake-EPUBin pitää näkyä merkistövikana");
+
+        DocumentMetadata luettu = epubService.lueMetatiedot(mojibakeEpub);
+        assertEquals("Tämä on kirja", luettu.getTitle());
+        assertEquals("Tekijä", luettu.getAuthor());
+
+        epubService.tallennaMetatiedot(mojibakeEpub, luettu);
+        assertFalse(epubService.onkoMerkistovikaa(mojibakeEpub), "Tallennuksen jälkeen EPUBin merkistövian pitää poistua");
     }
 }

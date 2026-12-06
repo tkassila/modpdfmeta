@@ -152,6 +152,22 @@
 }
 
 /* Paneelit */
+.meta-split-pane {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.meta-split-pane > .split-pane-divider {
+    -fx-background-color: #44475a;
+    -fx-padding: 0 4 0 4;
+    -fx-background-insets: 0 2 0 2;
+    -fx-cursor: h-resize;
+}
+
+.meta-split-pane > .split-pane-divider:hover {
+    -fx-background-color: #8be9fd;
+}
+
 .meta-panel {
     -fx-background-color: #21222c;
     -fx-border-color: #44475a;
@@ -258,7 +274,7 @@
     -fx-border-insets: 1;
     -fx-background-radius: 4;
     -fx-background-insets: 1;
-    -fx-padding: 3 6 3 6;
+    -fx-padding: 5 8 5 8;
 }
 
 #fileListView .list-cell:filled:selected,
@@ -317,6 +333,17 @@
     -fx-border-radius: 3px;
 }
 
+.file-list-index {
+    -fx-text-fill: #9aa5ce;
+    -fx-font-family: "Monospace";
+    -fx-font-size: 12px;
+}
+
+.list-cell:filled:selected .file-list-index {
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
 .file-list-dirty {
     -fx-text-fill: #ffb86c;
     -fx-font-weight: bold;
@@ -340,6 +367,11 @@
     -fx-background-color: #ffb86c;
 }
 
+.list-cell.charset-error .file-list-index {
+    -fx-text-fill: #2b1d0e;
+    -fx-font-weight: bold;
+}
+
 .list-cell.charset-error .file-list-name {
     -fx-text-fill: #1e1e24;
     -fx-font-weight: bold;
@@ -353,16 +385,20 @@
     -fx-background-color: #ffa54f;
 }
 
+/* Valitun oranssin (merkistövikaisen) rivin erittäin korkean kontrastin kaksoiskehys (musta–syaani–musta) */
 .list-cell.charset-error:filled:selected,
 #fileListView .list-cell.charset-error:filled:selected,
 #fileListView:focused .list-cell.charset-error:filled:selected {
-    -fx-background-color: #e6953e;
-    -fx-border-color: #00e5ff;
-    -fx-border-width: 2;
-    -fx-border-radius: 4;
-    -fx-border-insets: 1;
+    -fx-background-color: #d97a1e;
+    -fx-background-insets: 4;
+    -fx-background-radius: 2;
+    -fx-border-color: #000000, #00f5ff, #000000;
+    -fx-border-width: 1, 2, 2;
+    -fx-border-radius: 5, 4, 2;
+    -fx-border-insets: 0, 1, 3;
 }
 
+.list-cell.charset-error:filled:selected .file-list-index,
 .list-cell.charset-error:filled:selected .file-list-name {
     -fx-text-fill: #000000;
     -fx-font-weight: bold;

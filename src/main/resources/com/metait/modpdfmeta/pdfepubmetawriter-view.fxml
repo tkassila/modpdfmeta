@@ -132,11 +132,11 @@
                         <Button fx:id="btnKopioiLowToXml" text="Kopioi matalalta tasolta XML-kenttiin ►" onAction="#onKopioiLowToXml" disable="true"/>
                     </HBox>
 
-                    <!-- Metatietopaneelit vierekkäin -->
-                    <HBox spacing="14.0" VBox.vgrow="ALWAYS">
+                    <!-- Metatietopaneelit vierekkäin sivusuunnassa säädettävällä SplitPanella -->
+                    <SplitPane fx:id="metaSplitPane" orientation="HORIZONTAL" styleClass="meta-split-pane" VBox.vgrow="ALWAYS">
 
                         <!-- 1. PANEELI: Matalan tason metatiedot -->
-                        <VBox fx:id="lowPanel" spacing="10.0" styleClass="meta-panel" HBox.hgrow="ALWAYS">
+                        <VBox fx:id="lowPanel" spacing="10.0" minWidth="180.0" styleClass="meta-panel">
                             <Label fx:id="lblLowPanelTitle" text="Matalan tason metatiedot (COSDictionary)" styleClass="panel-title"/>
                             <HBox spacing="8.0" alignment="CENTER_LEFT">
                                 <Label fx:id="lblLowCharsetText" text="Merkistö:" styleClass="field-label"/>
@@ -219,7 +219,7 @@
                         </VBox>
 
                         <!-- 2. PANEELI: XML / XMP -metatiedot -->
-                        <VBox fx:id="xmpPanel" spacing="10.0" styleClass="meta-panel" HBox.hgrow="ALWAYS">
+                        <VBox fx:id="xmpPanel" spacing="10.0" minWidth="180.0" styleClass="meta-panel">
                             <Label fx:id="lblXmpPanelTitle" text="XML- / XMP-metatiedot (Dublin Core)" styleClass="panel-title"/>
                             <HBox spacing="8.0" alignment="CENTER_LEFT">
                                 <Label fx:id="lblXmpCharset" text="Merkistö: UTF-8 (XMP)" styleClass="charset-label"/>
@@ -295,12 +295,23 @@
                         </VBox>
 
                         <!-- 3. PANEELI: EPUB-metatiedot (näytetään avattaessa tai EPUB-vertailussa) -->
-                        <VBox fx:id="epubPanel" spacing="10.0" styleClass="meta-panel" HBox.hgrow="ALWAYS" visible="false" managed="false">
+                        <VBox fx:id="epubPanel" spacing="10.0" minWidth="180.0" styleClass="meta-panel" visible="false" managed="false">
                             <HBox alignment="CENTER_LEFT">
                                 <Label fx:id="lblEpubPanelTitle" text="EPUB-metatiedot" styleClass="panel-title" HBox.hgrow="ALWAYS"/>
                                 <Button fx:id="btnSuljeEpub" text="Sulje vertailu" onAction="#onSuljeEpubPanel"/>
                             </HBox>
                             <Label fx:id="lblEpubTiedosto" text="Tiedosto: -" styleClass="charset-label"/>
+                            <HBox spacing="8.0" alignment="CENTER_LEFT">
+                                <Label fx:id="lblEpubCharsetText" text="Merkistö:" styleClass="field-label"/>
+                                <ComboBox fx:id="cbEpubCharset" prefWidth="160.0" disable="true" onAction="#onValitseEpubMerkisto"/>
+                                <Label fx:id="lblEpubCharset" text="Tunnistettu: -" styleClass="charset-label"/>
+                            </HBox>
+                            <HBox fx:id="boxEpubCharsetWarning" spacing="10.0" alignment="CENTER_LEFT" visible="false" managed="false">
+                                <Label fx:id="lblEpubCharsetWarning" text="" styleClass="warning-label" wrapText="true" HBox.hgrow="ALWAYS"/>
+                                <Button fx:id="btnKorjaaEpubMerkisto" text="Korjaa merkistö UTF:ksi" onAction="#onKorjaaEpubMerkisto" styleClass="accent-button">
+                                    <tooltip><Tooltip text="Korjaa Mojibake-merkit ja asettaa EPUB-kentät tallennettavaksi standardissa Unicode UTF-8 -muodossa."/></tooltip>
+                                </Button>
+                            </HBox>
 
                             <GridPane hgap="8.0" vgap="8.0">
                                 <columnConstraints>
@@ -347,7 +358,7 @@
                             </HBox>
                         </VBox>
 
-                    </HBox>
+                    </SplitPane>
                 </VBox>
             </ScrollPane>
         </SplitPane>

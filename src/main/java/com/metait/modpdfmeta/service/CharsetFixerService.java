@@ -29,13 +29,26 @@ public class CharsetFixerService {
     }
 
     /**
-     * Tarkistaa sisältääkö teksti tyypillisiä mojibake-merkkejä tai korruptoituneita merkkejä.
+     * Tarkistaa sisältääkö teksti tyypillisiä mojibake-merkkejä, Windows-1252 C1-merkkejä tai korruptoituneita merkkejä.
      */
     public static boolean sisaltaaMojibakea(String text) {
         if (text == null || text.isEmpty()) return false;
-        return text.contains("Ã¤") || text.contains("Ã¶") || text.contains("Ã¥") ||
+        if (text.contains("Ã¤") || text.contains("Ã¶") || text.contains("Ã¥") ||
                 text.contains("Ã„") || text.contains("Ã–") || text.contains("Ã…") ||
-                text.contains("â€“") || text.contains("Â") || text.contains("\uFFFD");
+                text.contains("Ã©") || text.contains("Ã¼") || text.contains("Ã±") ||
+                text.contains("â€“") || text.contains("â€”") || text.contains("â€™") ||
+                text.contains("â€œ") || text.contains("â€") || text.contains("Â") ||
+                text.contains("\uFFFD")) {
+            return true;
+        }
+        // Windows-1252:n 0x80-0x9F merkit (C1-ohjausmerkit) Unicode-merkkijonossa kertovat virheellisestä ISO-8859-1/Windows-1252-dekoodauksesta
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= '\u0080' && c <= '\u009F') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
